@@ -56,7 +56,7 @@
     overscroll-behavior-x: contain;
     /* Native snap is the fallback; GSAP owns the offset during an explicit drag. */
     scroll-snap-type: x mandatory;
-    touch-action: pan-y pinch-zoom;
+    touch-action: pan-x pan-y pinch-zoom;
     scroll-behavior: auto;
     scroll-padding-inline: var(--story-inset);
     padding-inline: var(--story-inset);
@@ -160,3 +160,9 @@
     .arrow:not(:disabled):hover { background: transparent; }
     .arrow:not(:disabled):active { background: #f3f3f3; }
 }
+
+@media (hover: hover) and (pointer: fine) {
+    .rail, .rail .story { cursor: grab; }
+    .rail[data-dragging="true"], .rail[data-dragging="true"] .story { cursor: grabbing; }
+}
+.rail .story { -webkit-user-drag: none; }

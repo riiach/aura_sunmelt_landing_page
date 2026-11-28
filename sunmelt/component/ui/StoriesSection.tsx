@@ -116,11 +116,15 @@ const StoriesSection = ({ className }: { className?: string }) => {
             if (!tween) queueSnap();
         };
         const onPointerDown = (event: PointerEvent) => {
-            if (event.pointerType === "mouse" || !event.isPrimary) return;
+            if (!event.isPrimary || event.button !== 0) return;
+            const start = rail.scrollLeft;
             cancelSnap();
             suppressClick = false;
+            // Touch and pen retain native horizontal momentum and CSS snap.
+            // Only a mouse needs an explicit drag implementation.
+            if (event.pointerType !== "mouse") return;
             touching = true;
-            gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, start: rail.scrollLeft, axis: "pending" };
+            gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, start, axis: "pending" };
         };
         const onPointerMove = (event: PointerEvent) => {
             if (!gesture || event.pointerId !== gesture.id) return;
@@ -131,6 +135,7 @@ const StoriesSection = ({ className }: { className?: string }) => {
                 if (gesture.axis === "x") {
                     rail.dataset.gsapScrolling = "true";
                     rail.setPointerCapture(event.pointerId);
+                    rail.dataset.dragging = "true";
                     suppressClick = true;
                 }
             }
@@ -144,6 +149,7 @@ const StoriesSection = ({ className }: { className?: string }) => {
             const drag = gesture;
             gesture = null;
             touching = false;
+            rail.removeAttribute("data-dragging");
             if (rail.hasPointerCapture(event.pointerId)) rail.releasePointerCapture(event.pointerId);
             if (drag.axis === "x") {
                 const points = snapPoints();
@@ -158,6 +164,12 @@ const StoriesSection = ({ className }: { className?: string }) => {
                 snapTo(target);
             } else queueSnap();
         };
+        const onTouchStart = () => { cancelSnap(); touching = true; suppressClick = false; };
+        const onTouchEnd = (event: TouchEvent) => {
+            touching = event.touches.length > 0;
+            if (!touching) queueSnap();
+        };
+        const preventNativeDrag = (event: DragEvent) => event.preventDefault();
         const onClickCapture = (event: MouseEvent) => {
             if (!suppressClick) return;
             suppressClick = false;
@@ -180,9 +192,13 @@ const StoriesSection = ({ className }: { className?: string }) => {
         rail.addEventListener("scrollend", onScrollEnd);
         rail.addEventListener("wheel", cancelSnap, { passive: true });
         rail.addEventListener("pointerdown", onPointerDown, { passive: true });
-        rail.addEventListener("pointermove", onPointerMove, { passive: false });
-        rail.addEventListener("pointerup", finishPointer);
-        rail.addEventListener("pointercancel", finishPointer);
+        window.addEventListener("pointermove", onPointerMove, { passive: false });
+        window.addEventListener("pointerup", finishPointer);
+        window.addEventListener("pointercancel", finishPointer);
+        rail.addEventListener("touchstart", onTouchStart, { passive: true });
+        rail.addEventListener("touchend", onTouchEnd, { passive: true });
+        rail.addEventListener("touchcancel", onTouchEnd, { passive: true });
+        rail.addEventListener("dragstart", preventNativeDrag);
         rail.addEventListener("lostpointercapture", finishPointer);
         rail.addEventListener("click", onClickCapture, true);
         update();
@@ -195,9 +211,14 @@ const StoriesSection = ({ className }: { className?: string }) => {
             rail.removeEventListener("scrollend", onScrollEnd);
             rail.removeEventListener("wheel", cancelSnap);
             rail.removeEventListener("pointerdown", onPointerDown);
-            rail.removeEventListener("pointermove", onPointerMove);
-            rail.removeEventListener("pointerup", finishPointer);
-            rail.removeEventListener("pointercancel", finishPointer);
+            window.removeEventListener("pointermove", onPointerMove);
+            window.removeEventListener("pointerup", finishPointer);
+            window.removeEventListener("pointercancel", finishPointer);
+            rail.removeEventListener("touchstart", onTouchStart);
+            rail.removeEventListener("touchend", onTouchEnd);
+            rail.removeEventListener("touchcancel", onTouchEnd);
+            rail.removeEventListener("dragstart", preventNativeDrag);
+            rail.removeAttribute("data-dragging");
             rail.removeEventListener("lostpointercapture", finishPointer);
             rail.removeEventListener("click", onClickCapture, true);
         };
@@ -231,6 +252,7 @@ const StoriesSection = ({ className }: { className?: string }) => {
                 tabIndex={-1} role="region" aria-label="Sunmelt editorial stories">
                 {stories.map(story => (
                     <a key={story.slug} className={styles.story}
+                        draggable={false}
                         href={`?story=${story.slug}`}
                         aria-haspopup="dialog"
                         onClick={event => {
