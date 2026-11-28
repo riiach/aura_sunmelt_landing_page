@@ -607,9 +607,8 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
                     can.scale.setScalar(lerp(heroPose({ y: -.11, scale: .86 }).scale, landingScale, land));
                     tilt.rotation.set(-.12 * land, 0, -.43 * land);
                     tilt.quaternion.slerp(ingredientFacing, ingredientTurn);
-                    // The original label's ingredients panel is centered at U ≈ .865.
-                    // Continue the existing rotation toward that panel, then stop.
-                    const labelAngle = lerp(.15, Math.PI * 2 * (.865 - .5), ingredientTurn);
+                    // The new wrap's complete back panel is opposite its front.
+                    const labelAngle = lerp(.15, Math.PI, ingredientTurn);
                     // Rate-limit the first full turn on phones, without slowing the
                     // subsequent ingredients-label alignment or translation.
                     can.userData.spin.rotation.y = frontRotation - (Math.PI * 2 + .15) * landingSpin - (labelAngle - .15) * land;

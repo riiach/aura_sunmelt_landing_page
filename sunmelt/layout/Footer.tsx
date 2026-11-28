@@ -1,5 +1,4 @@
-import Image from "next/image";
-import auraLogo from "../public/aura_logo.png";
+import VerdeLogo from "./VerdeLogo";
 import styles from "./Footer.module.css";
 
 const columns = [
@@ -29,10 +28,8 @@ const Footer = () => (
         <div className={styles.inner}>
             <div className={styles.top}>
                 <div className={styles.identity}>
-                    <a href="#home" className={styles.brand} aria-label="Aura x Sunmelt home">
-                        <span className={styles.logoCrop}><Image src={auraLogo} alt="" className={styles.logo}/></span>
-                        <span className={styles.cross} aria-hidden="true">×</span>
-                        <span className={styles.wordmark}>sunmelt</span>
+                    <a href="#home" className={styles.brand} aria-label="VERDE home">
+                        <VerdeLogo />
                     </a>
                     <p>A taste of sunshine, melted into a brighter kind of soda.</p>
                     <div className={styles.socials} aria-label="Social media profiles pending">
@@ -52,7 +49,7 @@ const Footer = () => (
                 </nav>
             </div>
             <div className={styles.bottom}>
-                <p>© 2026 Sunmelt. All rights reserved.</p>
+                <p>© 2026 VERDE. All rights reserved.</p>
                 <div className={styles.legal} aria-label="Legal pages pending">
                     <span>Terms</span><span>Privacy</span><span>Cookies</span>
                 </div>

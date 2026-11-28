@@ -1,0 +1,2 @@
+.logo { display: block; width: auto; height: 32px; flex-shrink: 0; }
+@media (max-width: 767px) { .logo { height: 30px; } }

@@ -1,11 +1,10 @@
 "use client"
 
 import React, { useEffect, useRef, useState } from 'react'
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import auraLogo from "../public/aura_logo.png";
+import VerdeLogo from "./VerdeLogo";
 import styles from "./Header.module.css";
 
 const links = [
@@ -143,19 +142,9 @@ const Header = ({ transparent = false }: { transparent?: boolean }) => {
             ))}
           </div>
 
-          <Link href="/" className={styles.brand} aria-label="Aura x Sunmelt home" data-home-link scroll={false}
+          <Link href="/" className={styles.brand} aria-label="VERDE home" data-home-link scroll={false}
                 onClick={() => setMenuOpen(false)}>
-            <span className={styles.logoCrop}>
-              <Image
-                  src={auraLogo}
-                  alt=""
-                  className={`${styles.logo} ${transparent ? "" : styles.darkLogo}`}
-              />
-            </span>
-            <svg className={styles.collaboration} width="9" height="9" viewBox="0 0 10 10" fill="none" aria-hidden="true">
-              <path d="M2 2 8 8M8 2 2 8" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
-            </svg>
-            <span className={styles.wordmark}>sunmelt</span>
+            <VerdeLogo />
           </Link>
 
           <div className={styles.rightNav}>

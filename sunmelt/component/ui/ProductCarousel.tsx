@@ -36,7 +36,7 @@ const ProductCarousel = ({ onProductChange, onIntroPhase, onIntroProgress, about
     const [ready, setReady] = useState(false);
     const [introPhase, setIntroPhase] = useState<IntroPhase>("lineup");
     const [error, setError] = useState("");
-    const [activeProduct, setActiveProduct] = useState("Grapefruit Fizz");
+    const [activeProduct, setActiveProduct] = useState("Grapefruit");
 
     useEffect(() => {
         const stage = stageRef.current;
@@ -73,12 +73,12 @@ const ProductCarousel = ({ onProductChange, onIntroPhase, onIntroProgress, about
     }, [onProductChange, onIntroPhase, onIntroProgress, aboutState]);
 
     return (
-        <section aria-label="Sunmelt product carousel" className={styles.hero} data-carousel-phase={introPhase}>
+        <section aria-label="VERDE product carousel" className={styles.hero} data-carousel-phase={introPhase}>
             <div
                 ref={stageRef}
                 tabIndex={introPhase === "active" && !error && !aboutInteractive ? 0 : -1}
                 role="group"
-                aria-label="Drag or use the arrow keys to browse Sunmelt flavors"
+                aria-label="Drag or use the arrow keys to browse VERDE flavors"
                 aria-busy={introPhase !== "active" && !error}
                 className={styles.stage}
             />
@@ -109,7 +109,7 @@ const ProductCarousel = ({ onProductChange, onIntroPhase, onIntroProgress, about
             </button>
             {!ready && !aboutInteractive && (
                 <div className={styles.status}>
-                    <p role="status">{error || "Loading Sunmelt flavors..."}</p>
+                    <p role="status">{error || "Loading VERDE flavors..."}</p>
                 </div>
             )}
             <p className="sr-only" aria-live="polite">{introPhase === "active" && !error ? activeProduct : ""}</p>

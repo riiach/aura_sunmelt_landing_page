@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "predev": "node scripts/prepare-verde-textures.mjs",
+    "prebuild": "node scripts/prepare-verde-textures.mjs"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.3.5",

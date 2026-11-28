@@ -16,8 +16,8 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
-  title: "Sunmelt",
-  description: "Soda that feels like sunmelt",
+  title: "VERDE",
+  description: "Sparkling botanical soda with real fruit and live probiotics",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

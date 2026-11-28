@@ -1,18 +1,23 @@
 import * as THREE from "three";
 
 export const flavors = [
-    { id: "mango", name: "Mango Glow" },
-    { id: "peach", name: "Peach Glow" },
-    { id: "grapefruit", name: "Grapefruit Fizz" },
-    { id: "pomegranate", name: "Pomegranate Aura" },
-    { id: "grape", name: "Grape Aura" },
+    { id: "mango", name: "Mango" },
+    { id: "peach", name: "Peach" },
+    { id: "grapefruit", name: "Grapefruit" },
+    { id: "lychee", name: "Lychee" },
+    { id: "grape", name: "Grape" },
 ];
 
-export const frontRotation = Math.PI;
+// The supplied wraps place the front at U=.25 and the back at U=.75.
+export const frontRotation = -Math.PI / 2;
 const height = 1.48;
-const radius = height * (1536 / 1152) / (2 * Math.PI);
+// Classic 330 mL silhouette: wider body, pronounced tapered neck and metal foot.
+// Keep the height stable so existing landing/scroll projection remains intact.
+const radius = .40;
+const labelBottom = -.625;
+const labelTop = .739;
 
-// Keep the original UV aspect ratio and use height, not profile arc length, for V.
+// Map the complete wrap onto the printable body; never crop either panel.
 const lathe = (points, segments, planar = false, top = true) => {
     const geometry = new THREE.LatheGeometry(points.map(([r, y]) =>
         new THREE.Vector2(r * radius, y)), segments);
@@ -23,7 +28,7 @@ const lathe = (points, segments, planar = false, top = true) => {
             uv.setXY(i, 0.5 + position.getX(i) / (radius * 1.8),
                 0.5 + (top ? -1 : 1) * position.getZ(i) / (radius * 1.8));
         } else {
-            uv.setY(i, (position.getY(i) + height / 2) / height);
+            uv.setY(i, THREE.MathUtils.clamp((position.getY(i) - labelBottom) / (labelTop - labelBottom), 0, 1));
         }
     }
     uv.needsUpdate = true;
@@ -68,7 +73,9 @@ const capsule = (w, h) => {
 export const createCanAssets = async (renderer, base = `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/textures`) => {
     const loader = new THREE.TextureLoader();
     const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    const paths = [...flavors.map(f => base + "/uv/" + f.id + ".webp"),
+    const compact = renderer.capabilities.maxTextureSize < 4096 || window.matchMedia("(max-width: 1023px)").matches;
+    const resolution = compact ? "mobile" : "desktop";
+    const paths = [...flavors.map(f => base + "/verde/" + resolution + "/" + f.id + ".webp"),
         base + "/metal/can-top.png", base + "/metal/can-bottom.png"];
     const loaded = await Promise.allSettled(paths.map(path => loader.loadAsync(path)));
     const failed = paths.filter((_, i) => loaded[i].status === "rejected");
@@ -88,20 +95,23 @@ export const createCanAssets = async (renderer, base = `${process.env.NEXT_PUBLI
     const segments = 96;
     const [roughnessMap, normalMap] = microSurface();
     const body = lathe([
-        [.88,-.74],[.91,-.735],[.95,-.72],[.98,-.695],[.995,-.67],
-        [1,-.64],[1,.53],[.999,.57],[.994,.60],[.98,.63],
-        [.958,.655],[.932,.68],[.908,.705],[.9,.72],[.9,.74],
+        [1,labelBottom],[1,.455],[.998,.49],[.986,.525],[.967,.56],
+        [.942,.595],[.914,.63],[.894,.665],[.878,.70],[.876,.72],[.876,labelTop],
+    ], segments);
+    const lowerShoulder = lathe([
+        [.825,-.748],[.855,-.738],[.89,-.718],[.935,-.693],[.969,-.666],
+        [.989,-.644],[1,labelBottom],
     ], segments);
     // Recessed end panels: profile order maintains outward-facing normals.
     const top = lathe([
-        [.90,.739],[.89,.727],[.86,.713],[.82,.711],[.80,.719],
+        [.876,.739],[.866,.727],[.84,.713],[.82,.711],[.80,.719],
         [.76,.723],[.70,.713],[.63,.707],[.4,.707],[0,.707],
     ], segments, true, true);
     const bottom = lathe([
         [0,-.648],[.19,-.65],[.36,-.659],[.53,-.68],[.65,-.705],
-        [.73,-.735],[.79,-.749],[.84,-.751],[.88,-.74],
+        [.73,-.735],[.79,-.749],[.825,-.748],
     ], segments, true, false);
-    const rim = new THREE.TorusGeometry(radius * .895, .0125, 12, segments);
+    const rim = new THREE.TorusGeometry(radius * .876, .0125, 12, segments);
     const foot = new THREE.TorusGeometry(radius * .825, .010, 10, segments);
     const score = new THREE.TorusGeometry(.064, .0028, 8, 48);
     const rivet = new THREE.SphereGeometry(.023, 20, 10);
@@ -114,7 +124,7 @@ export const createCanAssets = async (renderer, base = `${process.env.NEXT_PUBLI
         depth: .009, bevelEnabled: true, bevelSize: .004,
         bevelThickness: .003, bevelSegments: 3, curveSegments: 18, steps: 1,
     });
-    const geometries = [body, top, bottom, rim, foot, score, rivet, tab];
+    const geometries = [body, lowerShoulder, top, bottom, rim, foot, score, rivet, tab];
 
     // Satin clear-coated printed aluminum; keep all artwork and color textures intact.
     const labels = flavors.map((_, i) => new THREE.MeshPhysicalMaterial({
@@ -159,11 +169,12 @@ export const createCanAssets = async (renderer, base = `${process.env.NEXT_PUBLI
             return mesh;
         };
         add(body, labels[index]);
+        add(lowerShoulder, metal);
         add(top, lid);
         add(bottom, baseMetal);
         add(rim, metal, .744, Math.PI / 2);
         add(foot, metal, -.748, Math.PI / 2);
-        // Align modeled hardware to the existing lid artwork (front U = .5).
+        // Preserve the modeled lid hardware and silver rims.
         const pull = add(tab, metal, .727, -Math.PI / 2);
         pull.rotation.z = 0;
         const opener = add(score, groove, .717, -Math.PI / 2, .114);

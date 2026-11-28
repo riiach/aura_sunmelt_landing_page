@@ -249,7 +249,7 @@ const StoriesSection = ({ className }: { className?: string }) => {
                 </div>
             </div>
             <div id="stories-rail" ref={railRef} className={styles.rail}
-                tabIndex={-1} role="region" aria-label="Sunmelt editorial stories">
+                tabIndex={-1} role="region" aria-label="VERDE editorial stories">
                 {stories.map(story => (
                     <a key={story.slug} className={styles.story}
                         draggable={false}

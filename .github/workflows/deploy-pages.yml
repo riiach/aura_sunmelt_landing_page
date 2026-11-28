@@ -45,7 +45,10 @@ jobs:
         working-directory: sunmelt
         run: |
           test -f out/index.html
-          test -f out/textures/uv/mango.webp
+          for flavor in mango peach grapefruit lychee grape; do
+            test -f "out/textures/verde/mobile/$flavor.webp"
+            test -f "out/textures/verde/desktop/$flavor.webp"
+          done
           test -f out/backgrounds/mango.webp
           test -f out/backgrounds/C36474C1-21B3-4870-B89D-90F5730E7CB6.png
           test -d out/_next/static
