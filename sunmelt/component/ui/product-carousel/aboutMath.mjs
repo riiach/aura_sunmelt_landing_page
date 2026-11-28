@@ -89,20 +89,14 @@ export const mobileAboutScrollProgress = (raw, mobile = true) => {
     return .68 + .32 * (p - fade) / (1 - fade);
 };
 
-// Only attract a scroll that is approaching a real section boundary.
- // A partial scroll in the middle of a section never triggers a snap.
-export const approachingSectionStop = (stops, previous, current, threshold, excluded = null) => {
-    const delta = current - previous;
-    if (Math.abs(delta) <= .5) return null;
+// A boundary is eligible only once native scrolling reaches or crosses it.
+ // No threshold, anticipation or nearest-section attraction.
+export const crossedPinBoundary = (stops, previous, current, excluded = null) => {
+    if (current === previous) return null;
     const candidates = stops.filter(stop => {
-        if (excluded !== null && Math.abs(stop - excluded) <= threshold) return false;
-        // Momentum can cross a boundary between two scroll events, especially
-        // when the mobile browser toolbar collapses. Capture the crossed
-        // boundary as well as a near approach, but never a departure.
-        return delta > 0
-            ? previous < stop - 1 && current >= stop - threshold
-            : previous > stop + 1 && current <= stop + threshold;
+        if (excluded !== null && Math.abs(stop - excluded) < 1) return false;
+        return current > previous ? previous < stop && current >= stop : previous > stop && current <= stop;
     });
     if (!candidates.length) return null;
-    return delta > 0 ? Math.min(...candidates) : Math.max(...candidates);
+    return current > previous ? Math.min(...candidates) : Math.max(...candidates);
 };

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { gsap } from "gsap";
 import type { ReactNode } from "react";
 import ProductCarousel from "./ProductCarousel";
 import StoriesSection from "./StoriesSection";
@@ -9,7 +8,7 @@ import Footer from "../../layout/Footer";
 import ContactPanel from "../../layout/ContactPanel";
 import type { AboutSceneState, IntroPhase } from "./ProductCarousel";
 import AboutSection, { IngredientsSection } from "./AboutSection";
-import { aboutPhases, aboutScrollProgress, mobileAboutScrollProgress, approachingSectionStop, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
+import { aboutPhases, aboutScrollProgress, mobileAboutScrollProgress, crossedPinBoundary, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
 import styles from "./ProductCarousel.module.css";
 
 /* Temporarily disabled for the white-background preview.
@@ -63,12 +62,11 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         const state = aboutState.current;
         const html = document.documentElement;
         let scheduled = 0, navigationFrame = 0;
-        let sectionTween: gsap.core.Tween | null = null;
-        let snapTimer: ReturnType<typeof setTimeout> | undefined;
-        let snapLocked = false;
-        let snapScrollY = 0;
-        let lastSnappedSection: HTMLElement | null = null;
-        let snapPriorOverflow = "", snapPriorGutter = "";
+        let pinTimer: ReturnType<typeof setTimeout> | undefined;
+        let pinLocked = false;
+        let pinScrollY = 0;
+        let lastPinnedSection: HTMLElement | null = null;
+        let pinPriorOverflow = "", pinPriorGutter = "";
         let fingerDown = false;
         let lastScrollY = window.scrollY;
         let verticalGesture = false;
@@ -117,23 +115,21 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             alignedScrollY = window.scrollY;
             schedule();
         };
-        const releaseSnapLock = () => {
-            clearTimeout(snapTimer);
-            if (!snapLocked) return;
-            snapLocked = false;
-            html.style.overflowY = snapPriorOverflow;
-            html.style.scrollbarGutter = snapPriorGutter;
-            root.removeAttribute("data-section-snap");
+        const releasePinLock = () => {
+            clearTimeout(pinTimer);
+            if (!pinLocked) return;
+            pinLocked = false;
+            html.style.overflowY = pinPriorOverflow;
+            html.style.scrollbarGutter = pinPriorGutter;
+            root.removeAttribute("data-section-pin");
             lastScrollY = window.scrollY;
         };
-        const cancelSectionSnap = () => {
-            sectionTween?.kill();
-            sectionTween = null;
-            releaseSnapLock();
+        const cancelSectionPin = () => {
+            releasePinLock();
             inputPending = false;
         };
         const cancelNavigation = () => {
-            cancelSectionSnap();
+            cancelSectionPin();
             if (navigationFrame) cancelAnimationFrame(navigationFrame);
             navigationFrame = 0;
             followSection = null;
@@ -228,8 +224,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             }
             const remaining = aboutRemaining();
             const raw = remaining <= 1 ? 1 : Math.max(0, Math.min(1, 1 - remaining / scrollRange()));
-            // Manual scroll is continuous on every device. Only the final
-            // boundary snap may briefly lock the document.
+            // Native scrolling drives the animation until a section is reached.
             const wasEntered = entered;
             prepared = raw > 0;
             entered = prepared;
@@ -237,75 +232,49 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             publish(motion.matches && raw > 0 ? 1 : mobileAboutScrollProgress(raw, mobile.matches));
         };
         const schedule = () => { if (!scheduled) scheduled = requestAnimationFrame(update); };
-        // Sticky Ingredients uses its in-flow marker, and Stories its in-flow
-        // slot. Resolve the same DOM destinations in both scroll directions.
-        const sectionStops = () => [frame, about, ingredientsMarker, storiesSlot]
+        // Native scrolling owns the entire approach. Only stop at the actual
+        // entry boundaries of About and Ingredients; no attraction or tween.
+        const pinBoundaries = () => [about, ingredientsMarker]
             .map(element => ({ element, y: sectionDestination(element) }))
             .sort((a, b) => a.y - b.y);
-        const snapThreshold = () => mobile.matches ? 42 : 56;
-        const snapNearBoundary = (previous: number, current: number) => {
-            if (!inputPending || snapLocked || navigationFrame || slide || locked || overlayVisible()) return;
-            const threshold = snapThreshold();
-            if (lastSnappedSection && Math.abs(previous - sectionDestination(lastSnappedSection)) > threshold * 2)
-                lastSnappedSection = null;
-            const stops = sectionStops();
-            const excluded = lastSnappedSection ? sectionDestination(lastSnappedSection) : null;
-            const target = approachingSectionStop(stops.map(stop => stop.y), previous, current, threshold, excluded);
-            if (target === null) return;
-            const destination = stops.find(stop => stop.y === target)?.element;
+        const pinAtBoundary = (previous: number, current: number) => {
+            if (!inputPending || pinLocked || navigationFrame || slide || locked || overlayVisible()) return;
+            if (lastPinnedSection && Math.abs(previous - sectionDestination(lastPinnedSection)) > 12)
+                lastPinnedSection = null;
+            const stops = pinBoundaries();
+            const excluded = lastPinnedSection ? sectionDestination(lastPinnedSection) : null;
+            const boundary = crossedPinBoundary(stops.map(stop => stop.y), previous, current, excluded);
+            if (boundary === null) return;
+            const destination = stops.find(stop => stop.y === boundary)?.element;
             if (!destination) return;
+            lastPinnedSection = destination;
             inputPending = false;
-            lastSnappedSection = destination;
-            snapLocked = true;
-            snapScrollY = current;
-            snapPriorOverflow = html.style.overflowY;
-            snapPriorGutter = html.style.scrollbarGutter;
+            pinLocked = true;
+            pinScrollY = boundary;
+            pinPriorOverflow = html.style.overflowY;
+            pinPriorGutter = html.style.scrollbarGutter;
             html.style.scrollbarGutter = "stable";
             html.style.overflowY = "hidden";
-            root.dataset.sectionSnap = "true";
-            const applyPosition = (y: number) => {
-                snapScrollY = y;
-                window.scrollTo({ top: y, behavior: "instant" });
-                if (scheduled) cancelAnimationFrame(scheduled);
-                update();
-            };
-            const finish = () => {
-                if (!snapLocked) return;
-                sectionTween?.kill();
-                sectionTween = null;
-                // Re-measure after the browser restores the scroll container.
-                // A toolbar resize or scrollbar change may move the boundary
-                // during the short animation.
-                releaseSnapLock();
-                applyPosition(sectionDestination(destination));
+            root.setAttribute("data-section-pin", "true");
+            // Correct only the overshoot from the native scroll event, never
+            // move the page before it has actually reached the boundary.
+            window.scrollTo({ top: pinScrollY, behavior: "instant" });
+            if (scheduled) cancelAnimationFrame(scheduled);
+            update();
+            pinTimer = setTimeout(() => {
+                if (!pinLocked) return;
+                releasePinLock();
+                window.scrollTo({ top: sectionDestination(destination), behavior: "instant" });
                 lastScrollY = window.scrollY;
-                followSection = destination;
-                alignedScrollY = lastScrollY;
-            };
-            // The entire lock, including settling at the boundary, is capped
-            // at 400 ms. There is no additional post-animation hold.
-            snapTimer = setTimeout(finish, 400);
-            if (motion.matches || Math.abs(current - target) <= 1) {
-                applyPosition(target);
-                return;
-            }
-            const position = { y: current };
-            sectionTween = gsap.to(position, {
-                y: target,
-                duration: mobile.matches ? .28 : .34,
-                ease: "power2.out",
-                onUpdate: () => applyPosition(position.y),
-                onComplete: () => {
-                    sectionTween = null;
-                    applyPosition(target);
-                },
-            });
+                inputPending = false;
+                schedule();
+            }, 400);
         };
         const onWheel = (event: WheelEvent) => {
             if (overlayVisible()) return;
             if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
             if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
-            if (snapLocked || slide || locked) { if (event.cancelable) event.preventDefault(); return; }
+            if (pinLocked || slide || locked) { if (event.cancelable) event.preventDefault(); return; }
             cancelNavigation();
             inputPending = true;
         };
@@ -318,7 +287,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             touchY = event.touches[0].clientY;
             // A new touch relinquishes the previous menu alignment immediately,
             // including native gestures whose touchmove events Safari coalesces.
-            if (!snapLocked && !slide && !locked) cancelNavigation();
+            if (!pinLocked && !slide && !locked) cancelNavigation();
         };
         const onTouchMove = (event: TouchEvent) => {
             if (overlayVisible()) return;
@@ -327,7 +296,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
             const dy = touchY - event.touches[0].clientY;
             const dx = event.touches[0].clientX - touchX;
-            if (snapLocked || slide || locked) {
+            if (pinLocked || slide || locked) {
                 if (Math.abs(dy) >= Math.abs(dx) && event.cancelable) event.preventDefault();
                 return;
             }
@@ -503,16 +472,15 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         const onDocumentScroll = () => {
             if (overlayVisible()) return;
             const y = window.scrollY;
-            if (snapLocked) {
-                // Some iOS momentum scroll events arrive after overflow is
-                // disabled. Correct only during the short snap lock.
-                if (Math.abs(y - snapScrollY) > 1)
-                    window.scrollTo({ top: snapScrollY, behavior: "instant" });
+            if (pinLocked) {
+                // Reject residual native momentum during the 400 ms pin.
+                if (Math.abs(y - pinScrollY) > 1)
+                    window.scrollTo({ top: pinScrollY, behavior: "instant" });
                 return;
             }
             const previous = lastScrollY;
             lastScrollY = y;
-            if (Math.abs(y - previous) > .5) snapNearBoundary(previous, y);
+            if (Math.abs(y - previous) > .5) pinAtBoundary(previous, y);
             if (!navigationFrame && followSection && alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) > 4) {
                 followSection = null;
@@ -521,7 +489,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             schedule();
         };
         const onViewportChange = () => {
-            if (snapLocked || slide || overlayVisible()) return;
+            if (pinLocked || slide || overlayVisible()) return;
             const stillAtArrival = alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) <= 4;
             // Do not recalculate the section dimensions during out-of-bounds
@@ -540,7 +508,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (overlayVisible()) return;
             if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
                 && !(event.target as Element | null)?.closest?.("button, input, textarea, select, [contenteditable]")) {
-                if (snapLocked || slide || locked) { event.preventDefault(); return; }
+                if (pinLocked || slide || locked) { event.preventDefault(); return; }
                 cancelNavigation();
                 inputPending = true;
             }

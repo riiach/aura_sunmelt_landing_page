@@ -133,21 +133,18 @@ test("mobile phases stay continuous and tied to native scroll in both directions
     }
 });
 
-test("section snap activates only near an approaching boundary", async () => {
-    const { approachingSectionStop } = await import("./aboutMath.mjs");
-    const stops = [0, 700, 1450, 2150];
-    assert.equal(approachingSectionStop(stops, 100, 200, 42), null);
-    assert.equal(approachingSectionStop(stops, 600, 665, 42), 700);
-    assert.equal(approachingSectionStop(stops, 660, 715, 42), 700);
-    assert.equal(approachingSectionStop(stops, 700, 730, 42), null);
-    assert.equal(approachingSectionStop(stops, 800, 735, 42), 700);
-    assert.equal(approachingSectionStop(stops, 700, 670, 42), null);
-    assert.equal(approachingSectionStop(stops, 660, 680, 42, 700), null);
-    assert.equal(approachingSectionStop(stops, 600, 760, 42), 700);
-    assert.equal(approachingSectionStop(stops, 600, 1500, 42), 700);
-    assert.equal(approachingSectionStop(stops, 1550, 650, 42), 1450);
-    assert.equal(approachingSectionStop(stops, 1550, 1400, 42), 1450);
-    assert.equal(approachingSectionStop(stops, 30, 15, 42), 0);
-    assert.equal(approachingSectionStop(stops, 2200, 2180, 42), 2150);
-    assert.equal(approachingSectionStop(stops, 2150, 2180, 42), null);
+test("pinning only triggers when native scroll reaches About or Ingredients", async () => {
+    const { crossedPinBoundary } = await import("./aboutMath.mjs");
+    const stops = [700, 1450];
+    assert.equal(crossedPinBoundary(stops, 600, 699), null);
+    assert.equal(crossedPinBoundary(stops, 699, 700), 700);
+    assert.equal(crossedPinBoundary(stops, 660, 715), 700);
+    assert.equal(crossedPinBoundary(stops, 700, 730), null);
+    assert.equal(crossedPinBoundary(stops, 800, 701), null);
+    assert.equal(crossedPinBoundary(stops, 800, 700), 700);
+    assert.equal(crossedPinBoundary(stops, 680, 715, 700), null);
+    assert.equal(crossedPinBoundary(stops, 600, 1500), 700);
+    assert.equal(crossedPinBoundary(stops, 1550, 650), 1450);
+    assert.equal(crossedPinBoundary(stops, 2100, 2200), null);
+    assert.equal(crossedPinBoundary(stops, 30, 0), null);
 });
