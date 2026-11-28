@@ -375,3 +375,15 @@
     .scatteredCube { opacity: .48; }
     .scatteredIce { mask-image: linear-gradient(to bottom, transparent 10%, #000 45%); }
 }
+
+@media (max-width: 767px) {
+    .section, .ingredientsSection, .ingredientsFrost {
+        min-height: var(--about-scroll-height, 100svh);
+    }
+    .ingredientsFrost { height: var(--about-scroll-height, 100svh); }
+    .tile {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+    .glow { filter: blur(16px); }
+}

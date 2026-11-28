@@ -86,3 +86,18 @@ export const mobileAboutScrollProgress = raw => {
     if (p <= .43) return MANGO_READY + (.68 - MANGO_READY) * (p - .24) / .19;
     return .68 + .32 * (p - .43) / .57;
 };
+
+// Snap short intentional scrolls toward the next section without preventing
+// native momentum. Large swipes settle at the nearest actual section start.
+export const nearestSectionStop = (stops, position, origin) => {
+    if (!stops.length) return position;
+    const nearest = value => stops.reduce((best, point) =>
+        Math.abs(point - value) < Math.abs(best - value) ? point : best, stops[0]);
+    const current = nearest(position);
+    const start = nearest(origin);
+    const delta = position - origin;
+    if (current !== start || Math.abs(origin - start) > 8 || Math.abs(delta) < 45) return current;
+    const index = stops.indexOf(start);
+    const next = stops[index + Math.sign(delta)];
+    return next !== undefined && Math.abs(delta) >= Math.abs(next - start) * .15 ? next : current;
+};

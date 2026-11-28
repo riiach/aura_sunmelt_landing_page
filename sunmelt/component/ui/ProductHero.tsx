@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { gsap } from "gsap";
 import type { ReactNode } from "react";
 import ProductCarousel from "./ProductCarousel";
 import StoriesSection from "./StoriesSection";
@@ -8,7 +9,7 @@ import Footer from "../../layout/Footer";
 import ContactPanel from "../../layout/ContactPanel";
 import type { AboutSceneState, IntroPhase } from "./ProductCarousel";
 import AboutSection, { IngredientsSection } from "./AboutSection";
-import { aboutPhases, aboutScrollProgress, mobileAboutScrollProgress, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
+import { aboutPhases, aboutScrollProgress, mobileAboutScrollProgress, nearestSectionStop, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
 import styles from "./ProductCarousel.module.css";
 
 /* Temporarily disabled for the white-background preview.
@@ -53,14 +54,22 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         if (!root || !frame) return;
         const about = root.querySelector<HTMLElement>("#about");
         const stories = root.querySelector<HTMLElement>("#section-four");
+        const ingredientsMarker = root.querySelector<HTMLElement>("[data-ingredients-stop]");
         const storiesPanel = root.querySelector<HTMLElement>("[data-stories-panel]");
         const storiesSlot = root.querySelector<HTMLElement>("[data-stories-slot]");
-        if (!about || !stories || !storiesPanel || !storiesSlot) return;
+        if (!about || !stories || !storiesPanel || !storiesSlot || !ingredientsMarker) return;
         const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
         const mobile = window.matchMedia("(max-width: 767px)");
         const state = aboutState.current;
         const html = document.documentElement;
         let scheduled = 0, navigationFrame = 0;
+        let sectionTween: gsap.core.Tween | null = null;
+        let snapTimer: ReturnType<typeof setTimeout> | undefined;
+        let fingerDown = false;
+        let lastScrollY = window.scrollY;
+        let gestureStartY = window.scrollY;
+        let verticalGesture = false;
+        let inputPending = false;
         let followSection: HTMLElement | null = null;
         let alignedScrollY: number | null = null;
         let pendingSection: HTMLElement | null = null;
@@ -74,7 +83,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         let finishSlide: (() => void) | null = null;
         const top = () => window.scrollY + root.getBoundingClientRect().top;
         const aboutTop = () => window.scrollY + about.getBoundingClientRect().top;
-        const visualTop = () => visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
+        const visualTop = () => !mobile.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
         const aboutRemaining = () => about.getBoundingClientRect().top - visualTop();
         const sectionDestination = (section: HTMLElement) =>
             Math.max(0, Math.min(html.scrollHeight - html.clientHeight,
@@ -105,7 +114,14 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             alignedScrollY = window.scrollY;
             schedule();
         };
+        const cancelSectionSnap = () => {
+            clearTimeout(snapTimer);
+            sectionTween?.kill();
+            sectionTween = null;
+            inputPending = false;
+        };
         const cancelNavigation = () => {
+            cancelSectionSnap();
             if (navigationFrame) cancelAnimationFrame(navigationFrame);
             navigationFrame = 0;
             followSection = null;
@@ -225,12 +241,55 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             publish(motion.matches && raw > .001 ? 1 : aboutScrollProgress(raw));
         };
         const schedule = () => { if (!scheduled) scheduled = requestAnimationFrame(update); };
+        const sectionStops = () => [frame, about, ingredientsMarker, storiesSlot]
+            .map(element => Math.max(0, window.scrollY + element.getBoundingClientRect().top - visualTop()))
+            .sort((a, b) => a - b);
+        const settleSection = () => {
+            clearTimeout(snapTimer);
+            if (!inputPending || fingerDown || sectionTween || navigationFrame || slide || locked || overlayVisible()) return;
+            inputPending = false;
+            const from = window.scrollY;
+            const stops = sectionStops();
+            // Do not snap the footer or other content beyond Stories back upward.
+            if (from > stops[stops.length - 1] + 4 || from < stops[0] - 2) return;
+            const target = nearestSectionStop(stops, from, gestureStartY);
+            if (Math.abs(from - target) <= 2) return;
+            if (motion.matches) { window.scrollTo({ top: target, behavior: "instant" }); schedule(); return; }
+            const position = { y: from };
+            sectionTween = gsap.to(position, {
+                y: target,
+                duration: mobile.matches ? .48 : .66,
+                ease: "power2.out",
+                onUpdate: () => {
+                    window.scrollTo({ top: position.y, behavior: "instant" });
+                    // Update the scene on the same tick as the document.
+                    if (scheduled) cancelAnimationFrame(scheduled);
+                    update();
+                },
+                onComplete: () => {
+                    window.scrollTo({ top: target, behavior: "instant" });
+                    sectionTween = null;
+                    lastScrollY = window.scrollY;
+                    schedule();
+                },
+            });
+        };
+        const queueSectionSnap = () => {
+            clearTimeout(snapTimer);
+            if (inputPending && !fingerDown && !sectionTween && !navigationFrame && !slide && !locked && !overlayVisible())
+                snapTimer = setTimeout(settleSection, mobile.matches ? 140 : 190);
+        };
         const onWheel = (event: WheelEvent) => {
             if (overlayVisible()) return;
             if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
             if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
             if (slide || locked) { if (event.cancelable) event.preventDefault(); return; }
+            const continuing = inputPending && !sectionTween;
+            const start = continuing ? gestureStartY : window.scrollY;
             cancelNavigation();
+            gestureStartY = start;
+            inputPending = true;
+            queueSectionSnap();
             if (!mobile.matches && !prepared && event.deltaY > 0 && !state.failed) {
                 event.preventDefault();
                 beginPreparation();
@@ -239,6 +298,9 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         const onTouchStart = (event: TouchEvent) => {
             if (overlayVisible()) return;
             if (event.touches.length !== 1) return;
+            fingerDown = true;
+            verticalGesture = false;
+            gestureStartY = window.scrollY;
             touchX = event.touches[0].clientX;
             touchY = event.touches[0].clientY;
             // A new touch relinquishes the previous menu alignment immediately,
@@ -253,12 +315,24 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             const dy = touchY - event.touches[0].clientY;
             const dx = event.touches[0].clientX - touchX;
             if (slide || locked) { if (event.cancelable) event.preventDefault(); return; }
-            if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) cancelNavigation();
+            if (!verticalGesture && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
+                cancelNavigation();
+                verticalGesture = true;
+                inputPending = true;
+            }
             if (!mobile.matches && !prepared && !state.failed && dy > 8 && dy > Math.abs(dx)) {
                 if (event.cancelable) event.preventDefault();
                 beginPreparation();
             }
         };
+        const onTouchEnd = (event: TouchEvent) => {
+            fingerDown = event.touches.length > 0;
+            if (!fingerDown) {
+                verticalGesture = false;
+                queueSectionSnap();
+            }
+        };
+
         const scrollToHome = () => {
             cancelNavigation();
             pendingSection = null;
@@ -425,6 +499,12 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         // they must not resize sections or trigger another document scroll.
         const onDocumentScroll = () => {
             if (overlayVisible()) return;
+            const y = window.scrollY;
+            if (Math.abs(y - lastScrollY) > .5 && !sectionTween && !navigationFrame && !slide && !locked && (fingerDown && verticalGesture || inputPending)) {
+                inputPending = true;
+                queueSectionSnap();
+            }
+            lastScrollY = y;
             if (!navigationFrame && followSection && alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) > 4) {
                 followSection = null;
@@ -472,6 +552,8 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         window.addEventListener("wheel", onWheel, { passive: false });
         window.addEventListener("touchstart", onTouchStart, { passive: true });
         window.addEventListener("touchmove", onTouchMove, { passive: false });
+        window.addEventListener("touchend", onTouchEnd, { passive: true });
+        window.addEventListener("touchcancel", onTouchEnd, { passive: true });
         root.addEventListener("click", onAboutLink, true);
         motion.addEventListener("change", schedule);
         // The layout's early script clears reload anchors before hydration.
@@ -509,6 +591,8 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             window.removeEventListener("wheel", onWheel);
             window.removeEventListener("touchstart", onTouchStart);
             window.removeEventListener("touchmove", onTouchMove);
+            window.removeEventListener("touchend", onTouchEnd);
+            window.removeEventListener("touchcancel", onTouchEnd);
             root.removeEventListener("click", onAboutLink, true);
             motion.removeEventListener("change", schedule);
         };
@@ -536,6 +620,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                     */}
                 </div>
                 <AboutSection tileRef={tileRef} interactive={aboutInteractive} />
+                <div data-ingredients-stop aria-hidden="true" style={{ height: 0 }} />
                 <IngredientsSection tileRef={ingredientsRef} interactive={aboutInteractive} />
                 <div data-stories-slot>
                     <div data-stories-panel className={styles.storiesPanel}>

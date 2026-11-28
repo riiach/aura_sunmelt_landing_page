@@ -132,3 +132,14 @@ test("mobile phases stay continuous and tied to native scroll in both directions
         assert.ok(b >= a && b - a < .03);
     }
 });
+
+test("section snap uses actual stops and honors directional intent", async () => {
+    const { nearestSectionStop } = await import("./aboutMath.mjs");
+    const stops = [0, 700, 1450, 2150];
+    assert.equal(nearestSectionStop(stops, 30, 0), 0);
+    assert.equal(nearestSectionStop(stops, 200, 0), 700);
+    assert.equal(nearestSectionStop(stops, 480, 700), 0);
+    assert.equal(nearestSectionStop(stops, 1370, 0), 1450);
+    assert.equal(nearestSectionStop(stops, 1720, 1450), 2150);
+    assert.equal(nearestSectionStop([], 88, 0), 88);
+});

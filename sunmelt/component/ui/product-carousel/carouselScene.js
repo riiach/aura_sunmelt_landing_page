@@ -157,6 +157,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const parallax = new THREE.Vector2();
     const mangoIndex = flavors.findIndex(flavor => flavor.name.toLowerCase().startsWith("mango"));
     let aboutOrigin = null, aboutTarget = null, lastAboutProgress = -1;
+    const aboutSpinOrigin = new WeakMap();
     let prepTime = 0, prepDuration = null;
     let displayAboutProgress = 0;
     let landingSpin = 0;
@@ -214,7 +215,12 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         clearPendingHold();
         const id = heldPointer;
         const capture = heldCapture;
-        if (heldCan && performance.now() - holdStartedAt >= 1000) dismissRotateHint();
+        if (heldCan) {
+            gsap.killTweensOf(heldCan.userData.spin.rotation);
+            dismissRotateHint();
+            // Hide the actual DOM control before releasing pointer capture.
+            if (rotateControl) rotateControl.style.visibility = "hidden";
+        }
         heldCan = null;
         heldCapture = null;
         heldPointer = heldKey = null;
@@ -232,6 +238,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         const available = canHoldRotate();
         if (!available && heldCan) stopHeldRotation();
         const showHint = available && (!dismissedRotateHints.has(hintDocument) || heldCapture === rotateControl || heldKey !== null);
+        if (showHint && !dismissedRotateHints.has(hintDocument)) rotateControl.style.removeProperty("visibility");
         if (showHint !== rotateAvailable) {
             rotateAvailable = showHint;
             rotateControl.dataset.available = String(showHint);
@@ -469,8 +476,10 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
             lastMouse = null;
             parallax.set(0, 0);
             cans.forEach(({primary, copy}) => {
-                returnToFront(primary, true);
-                returnToFront(copy, true);
+                for (const can of [primary, copy]) {
+                    gsap.killTweensOf(can.userData.spin.rotation);
+                    aboutSpinOrigin.set(can, wrap(can.userData.spin.rotation.y - frontRotation, Math.PI * 2));
+                }
             });
         }
         if (aboutState?.current?.returnToMango) {
@@ -489,7 +498,8 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         camera.updateMatrixWorld();
         const tile = aboutState?.current?.target?.getBoundingClientRect();
         const ingredientTile = aboutState?.current?.ingredientsTarget?.getBoundingClientRect();
-        const ingredientBlend = ingredientTile ? ingredientProgress : 0;
+        const ingredientBlend = ingredientTile ? (mobileLanding.matches
+            ? ingredientsRotationProgress(ingredientProgress) : ingredientProgress) : 0;
         const ingredientTurn = ingredientsRotationProgress(ingredientBlend);
         const rect = stage.getBoundingClientRect();
         let landingScale = 1.05;
@@ -541,7 +551,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
                 setCanOpacity(can, opacity);
                 tilt.rotation.set(0, 0, isPrimary ? rightTilt * (1 - settle) * Math.max(0, 1-Math.abs(x)) : 0);
                 tilt.position.y = 0;
-                can.userData.spin.rotation.y = frontRotation;
+                can.userData.spin.rotation.y = frontRotation + (aboutSpinOrigin.get(can) || 0) * (1 - settle);
                 can.visible = Math.abs(x) < worldWidth / 2 + .9 && opacity > .005;
                 shadow.position.x = can.position.x;
                 shadow.position.z = can.position.z;
@@ -715,12 +725,8 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         const directHold = event.pointerType !== "mouse" && canHoldRotate() && hitsCenterCan(event);
         stopHeldRotation();
         cancelSnap();
-        stopSpin(true);
-        // Keep the angle for a new hold. Reset only when a carousel drag begins.
-        if (!directHold && aboutProgress() === 0) cans.forEach(({ primary, copy }) => {
-            returnToFront(primary, true);
-            returnToFront(copy, true);
-        });
+        stopSpin(event.pointerType === "mouse");
+        // A tap or vertical gesture must not reset the released rotation.
         drag = {
             id: event.pointerId, x: event.clientX, y: event.clientY,
             origin: track.position, lastPosition: track.position,
@@ -770,9 +776,9 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
             if (Math.max(Math.abs(dx), Math.abs(dy)) < 5) return;
             clearPendingHold();
             drag.axis = drag.aboutOnly || Math.abs(dy) > Math.abs(dx) ? "vertical" : "horizontal";
-            if (drag.directHold && drag.axis === "horizontal") cans.forEach(({ primary, copy }) => {
-                returnToFront(primary, true);
-                returnToFront(copy, true);
+            if (drag.axis === "horizontal") cans.forEach(({ primary, copy }) => {
+                returnToFront(primary);
+                returnToFront(copy);
             });
         }
         if (drag.axis === "vertical") {

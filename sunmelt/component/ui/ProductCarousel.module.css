@@ -349,3 +349,9 @@
     .flavorLabels { font-size: 15px; }
     .flavorLabels > span { top: 88%; padding: 9px 22px; }
 }
+
+/* A completed rotate hint has no release animation, including the next arrow. */
+.rotateControl[data-dismissed="true"]:not([data-holding="true"]) { display: none !important; }
+@media (hover: none) and (pointer: coarse) {
+    .swipeHint { transition: none; }
+}
