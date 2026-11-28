@@ -143,7 +143,10 @@ test("section snap activates only near an approaching boundary", async () => {
     assert.equal(approachingSectionStop(stops, 800, 735, 42), 700);
     assert.equal(approachingSectionStop(stops, 700, 670, 42), null);
     assert.equal(approachingSectionStop(stops, 660, 680, 42, 700), null);
-    assert.equal(approachingSectionStop(stops, 600, 760, 42), null);
+    assert.equal(approachingSectionStop(stops, 600, 760, 42), 700);
+    assert.equal(approachingSectionStop(stops, 600, 1500, 42), 700);
+    assert.equal(approachingSectionStop(stops, 1550, 650, 42), 1450);
+    assert.equal(approachingSectionStop(stops, 1550, 1400, 42), 1450);
     assert.equal(approachingSectionStop(stops, 30, 15, 42), 0);
     assert.equal(approachingSectionStop(stops, 2200, 2180, 42), 2150);
     assert.equal(approachingSectionStop(stops, 2150, 2180, 42), null);

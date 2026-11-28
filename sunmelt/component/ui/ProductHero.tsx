@@ -67,7 +67,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         let snapTimer: ReturnType<typeof setTimeout> | undefined;
         let snapLocked = false;
         let snapScrollY = 0;
-        let lastSnappedStop: number | null = null;
+        let lastSnappedSection: HTMLElement | null = null;
         let snapPriorOverflow = "", snapPriorGutter = "";
         let fingerDown = false;
         let lastScrollY = window.scrollY;
@@ -237,20 +237,25 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             publish(motion.matches && raw > 0 ? 1 : mobileAboutScrollProgress(raw, mobile.matches));
         };
         const schedule = () => { if (!scheduled) scheduled = requestAnimationFrame(update); };
+        // Sticky Ingredients uses its in-flow marker, and Stories its in-flow
+        // slot. Resolve the same DOM destinations in both scroll directions.
         const sectionStops = () => [frame, about, ingredientsMarker, storiesSlot]
-            .map(element => Math.max(0, window.scrollY + element.getBoundingClientRect().top - visualTop()))
-            .sort((a, b) => a - b);
+            .map(element => ({ element, y: sectionDestination(element) }))
+            .sort((a, b) => a.y - b.y);
         const snapThreshold = () => mobile.matches ? 42 : 56;
         const snapNearBoundary = (previous: number, current: number) => {
             if (!inputPending || snapLocked || navigationFrame || slide || locked || overlayVisible()) return;
             const threshold = snapThreshold();
-            if (lastSnappedStop !== null && Math.abs(current - lastSnappedStop) > threshold * 2)
-                lastSnappedStop = null;
+            if (lastSnappedSection && Math.abs(previous - sectionDestination(lastSnappedSection)) > threshold * 2)
+                lastSnappedSection = null;
             const stops = sectionStops();
-            const target = approachingSectionStop(stops, previous, current, threshold, lastSnappedStop);
+            const excluded = lastSnappedSection ? sectionDestination(lastSnappedSection) : null;
+            const target = approachingSectionStop(stops.map(stop => stop.y), previous, current, threshold, excluded);
             if (target === null) return;
+            const destination = stops.find(stop => stop.y === target)?.element;
+            if (!destination) return;
             inputPending = false;
-            lastSnappedStop = target;
+            lastSnappedSection = destination;
             snapLocked = true;
             snapScrollY = current;
             snapPriorOverflow = html.style.overflowY;
@@ -268,8 +273,14 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 if (!snapLocked) return;
                 sectionTween?.kill();
                 sectionTween = null;
-                applyPosition(target);
+                // Re-measure after the browser restores the scroll container.
+                // A toolbar resize or scrollbar change may move the boundary
+                // during the short animation.
                 releaseSnapLock();
+                applyPosition(sectionDestination(destination));
+                lastScrollY = window.scrollY;
+                followSection = destination;
+                alignedScrollY = lastScrollY;
             };
             // The entire lock, including settling at the boundary, is capped
             // at 400 ms. There is no additional post-animation hold.
@@ -521,7 +532,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 return;
             }
             syncViewport();
-            if (!mobile.matches && followSection && !navigationFrame && !locked && stillAtArrival) {
+            if (followSection && !navigationFrame && !locked && stillAtArrival) {
                 alignSection(followSection);
             } else schedule();
         };

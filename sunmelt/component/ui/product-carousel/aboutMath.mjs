@@ -96,10 +96,13 @@ export const approachingSectionStop = (stops, previous, current, threshold, excl
     if (Math.abs(delta) <= .5) return null;
     const candidates = stops.filter(stop => {
         if (excluded !== null && Math.abs(stop - excluded) <= threshold) return false;
-        if (Math.abs(current - stop) > threshold) return false;
-        // Capture an approach or a small overshoot, never a departure.
-        return delta > 0 ? previous < stop - 1 : previous > stop + 1;
+        // Momentum can cross a boundary between two scroll events, especially
+        // when the mobile browser toolbar collapses. Capture the crossed
+        // boundary as well as a near approach, but never a departure.
+        return delta > 0
+            ? previous < stop - 1 && current >= stop - threshold
+            : previous > stop + 1 && current <= stop + threshold;
     });
     if (!candidates.length) return null;
-    return candidates.reduce((best, stop) => Math.abs(stop - current) < Math.abs(best - current) ? stop : best);
+    return delta > 0 ? Math.min(...candidates) : Math.max(...candidates);
 };

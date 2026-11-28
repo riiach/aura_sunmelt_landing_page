@@ -377,10 +377,14 @@
 }
 
 @media (max-width: 767px) {
-    .section, .ingredientsSection, .ingredientsFrost {
+    .section {
         min-height: var(--about-scroll-height, 100svh);
     }
-    .ingredientsFrost { height: var(--about-scroll-height, 100svh); }
+    /* The pinned third section must cover even the expanded mobile viewport.
+       Use a stable large viewport height, not a changing 100dvh, so its
+       following Stories boundary is identical with browser bars open/closed. */
+    .ingredientsSection { min-height: max(var(--about-scroll-height, 100svh), 100lvh); }
+    .ingredientsFrost { height: 100%; min-height: 0; }
     .tile {
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
