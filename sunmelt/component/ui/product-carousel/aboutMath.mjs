@@ -80,24 +80,26 @@ export const reverseLandingTargetY = (centerY, sectionTop, viewportTop, reversin
 
 // Phones use one continuous native gesture, including the initial centering.
 // No scroll lock or independent rotation timer competes with touch momentum.
-export const mobileAboutScrollProgress = raw => {
+export const mobileAboutScrollProgress = (raw, mobile = true) => {
     const p = clamp(raw);
-    if (p <= .24) return MANGO_READY * p / .24;
-    if (p <= .43) return MANGO_READY + (.68 - MANGO_READY) * (p - .24) / .19;
-    return .68 + .32 * (p - .43) / .57;
+    const center = mobile ? .24 : .32;
+    const fade = mobile ? .43 : .54;
+    if (p <= center) return MANGO_READY * p / center;
+    if (p <= fade) return MANGO_READY + (.68 - MANGO_READY) * (p - center) / (fade - center);
+    return .68 + .32 * (p - fade) / (1 - fade);
 };
 
-// Snap short intentional scrolls toward the next section without preventing
-// native momentum. Large swipes settle at the nearest actual section start.
-export const nearestSectionStop = (stops, position, origin) => {
-    if (!stops.length) return position;
-    const nearest = value => stops.reduce((best, point) =>
-        Math.abs(point - value) < Math.abs(best - value) ? point : best, stops[0]);
-    const current = nearest(position);
-    const start = nearest(origin);
-    const delta = position - origin;
-    if (current !== start || Math.abs(origin - start) > 8 || Math.abs(delta) < 45) return current;
-    const index = stops.indexOf(start);
-    const next = stops[index + Math.sign(delta)];
-    return next !== undefined && Math.abs(delta) >= Math.abs(next - start) * .15 ? next : current;
+// Only attract a scroll that is approaching a real section boundary.
+ // A partial scroll in the middle of a section never triggers a snap.
+export const approachingSectionStop = (stops, previous, current, threshold, excluded = null) => {
+    const delta = current - previous;
+    if (Math.abs(delta) <= .5) return null;
+    const candidates = stops.filter(stop => {
+        if (excluded !== null && Math.abs(stop - excluded) <= threshold) return false;
+        if (Math.abs(current - stop) > threshold) return false;
+        // Capture an approach or a small overshoot, never a departure.
+        return delta > 0 ? previous < stop - 1 : previous > stop + 1;
+    });
+    if (!candidates.length) return null;
+    return candidates.reduce((best, stop) => Math.abs(stop - current) < Math.abs(best - current) ? stop : best);
 };

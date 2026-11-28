@@ -9,7 +9,7 @@ import Footer from "../../layout/Footer";
 import ContactPanel from "../../layout/ContactPanel";
 import type { AboutSceneState, IntroPhase } from "./ProductCarousel";
 import AboutSection, { IngredientsSection } from "./AboutSection";
-import { aboutPhases, aboutScrollProgress, mobileAboutScrollProgress, nearestSectionStop, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
+import { aboutPhases, aboutScrollProgress, mobileAboutScrollProgress, approachingSectionStop, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
 import styles from "./ProductCarousel.module.css";
 
 /* Temporarily disabled for the white-background preview.
@@ -65,9 +65,12 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         let scheduled = 0, navigationFrame = 0;
         let sectionTween: gsap.core.Tween | null = null;
         let snapTimer: ReturnType<typeof setTimeout> | undefined;
+        let snapLocked = false;
+        let snapScrollY = 0;
+        let lastSnappedStop: number | null = null;
+        let snapPriorOverflow = "", snapPriorGutter = "";
         let fingerDown = false;
         let lastScrollY = window.scrollY;
-        let gestureStartY = window.scrollY;
         let verticalGesture = false;
         let inputPending = false;
         let followSection: HTMLElement | null = null;
@@ -114,10 +117,19 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             alignedScrollY = window.scrollY;
             schedule();
         };
-        const cancelSectionSnap = () => {
+        const releaseSnapLock = () => {
             clearTimeout(snapTimer);
+            if (!snapLocked) return;
+            snapLocked = false;
+            html.style.overflowY = snapPriorOverflow;
+            html.style.scrollbarGutter = snapPriorGutter;
+            root.removeAttribute("data-section-snap");
+            lastScrollY = window.scrollY;
+        };
+        const cancelSectionSnap = () => {
             sectionTween?.kill();
             sectionTween = null;
+            releaseSnapLock();
             inputPending = false;
         };
         const cancelNavigation = () => {
@@ -216,96 +228,86 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             }
             const remaining = aboutRemaining();
             const raw = remaining <= 1 ? 1 : Math.max(0, Math.min(1, 1 - remaining / scrollRange()));
-            if (mobile.matches) {
-                // The phone owns its scroll position. All animation phases
-                // follow that position in both directions.
-                prepared = raw > 0;
-                entered = prepared;
-                state.returnToMango = false;
-                publish(motion.matches && raw > 0 ? 1 : mobileAboutScrollProgress(raw));
-                return;
-            }
-            if (!prepared && raw > .001) {
-                beginPreparation();
-                if (locked) return;
-            }
-            if (!prepared) { publish(0); return; }
-            if (raw > .001) entered = true;
-            if (entered && raw <= .001) {
-                entered = false;
-                prepared = false;
-                state.returnToMango = true;
-                publish(0);
-                return;
-            }
-            publish(motion.matches && raw > .001 ? 1 : aboutScrollProgress(raw));
+            // Manual scroll is continuous on every device. Only the final
+            // boundary snap may briefly lock the document.
+            const wasEntered = entered;
+            prepared = raw > 0;
+            entered = prepared;
+            state.returnToMango = !mobile.matches && wasEntered && !entered;
+            publish(motion.matches && raw > 0 ? 1 : mobileAboutScrollProgress(raw, mobile.matches));
         };
         const schedule = () => { if (!scheduled) scheduled = requestAnimationFrame(update); };
         const sectionStops = () => [frame, about, ingredientsMarker, storiesSlot]
             .map(element => Math.max(0, window.scrollY + element.getBoundingClientRect().top - visualTop()))
             .sort((a, b) => a - b);
-        const settleSection = () => {
-            clearTimeout(snapTimer);
-            if (!inputPending || fingerDown || sectionTween || navigationFrame || slide || locked || overlayVisible()) return;
-            inputPending = false;
-            const from = window.scrollY;
+        const snapThreshold = () => mobile.matches ? 42 : 56;
+        const snapNearBoundary = (previous: number, current: number) => {
+            if (!inputPending || snapLocked || navigationFrame || slide || locked || overlayVisible()) return;
+            const threshold = snapThreshold();
+            if (lastSnappedStop !== null && Math.abs(current - lastSnappedStop) > threshold * 2)
+                lastSnappedStop = null;
             const stops = sectionStops();
-            // Do not snap the footer or other content beyond Stories back upward.
-            if (from > stops[stops.length - 1] + 4 || from < stops[0] - 2) return;
-            const target = nearestSectionStop(stops, from, gestureStartY);
-            if (Math.abs(from - target) <= 2) return;
-            if (motion.matches) { window.scrollTo({ top: target, behavior: "instant" }); schedule(); return; }
-            const position = { y: from };
+            const target = approachingSectionStop(stops, previous, current, threshold, lastSnappedStop);
+            if (target === null) return;
+            inputPending = false;
+            lastSnappedStop = target;
+            snapLocked = true;
+            snapScrollY = current;
+            snapPriorOverflow = html.style.overflowY;
+            snapPriorGutter = html.style.scrollbarGutter;
+            html.style.scrollbarGutter = "stable";
+            html.style.overflowY = "hidden";
+            root.dataset.sectionSnap = "true";
+            const applyPosition = (y: number) => {
+                snapScrollY = y;
+                window.scrollTo({ top: y, behavior: "instant" });
+                if (scheduled) cancelAnimationFrame(scheduled);
+                update();
+            };
+            const finish = () => {
+                if (!snapLocked) return;
+                sectionTween?.kill();
+                sectionTween = null;
+                applyPosition(target);
+                releaseSnapLock();
+            };
+            // The entire lock, including settling at the boundary, is capped
+            // at 400 ms. There is no additional post-animation hold.
+            snapTimer = setTimeout(finish, 400);
+            if (motion.matches || Math.abs(current - target) <= 1) {
+                applyPosition(target);
+                return;
+            }
+            const position = { y: current };
             sectionTween = gsap.to(position, {
                 y: target,
-                duration: mobile.matches ? .48 : .66,
+                duration: mobile.matches ? .28 : .34,
                 ease: "power2.out",
-                onUpdate: () => {
-                    window.scrollTo({ top: position.y, behavior: "instant" });
-                    // Update the scene on the same tick as the document.
-                    if (scheduled) cancelAnimationFrame(scheduled);
-                    update();
-                },
+                onUpdate: () => applyPosition(position.y),
                 onComplete: () => {
-                    window.scrollTo({ top: target, behavior: "instant" });
                     sectionTween = null;
-                    lastScrollY = window.scrollY;
-                    schedule();
+                    applyPosition(target);
                 },
             });
-        };
-        const queueSectionSnap = () => {
-            clearTimeout(snapTimer);
-            if (inputPending && !fingerDown && !sectionTween && !navigationFrame && !slide && !locked && !overlayVisible())
-                snapTimer = setTimeout(settleSection, mobile.matches ? 140 : 190);
         };
         const onWheel = (event: WheelEvent) => {
             if (overlayVisible()) return;
             if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
             if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
-            if (slide || locked) { if (event.cancelable) event.preventDefault(); return; }
-            const continuing = inputPending && !sectionTween;
-            const start = continuing ? gestureStartY : window.scrollY;
+            if (snapLocked || slide || locked) { if (event.cancelable) event.preventDefault(); return; }
             cancelNavigation();
-            gestureStartY = start;
             inputPending = true;
-            queueSectionSnap();
-            if (!mobile.matches && !prepared && event.deltaY > 0 && !state.failed) {
-                event.preventDefault();
-                beginPreparation();
-            }
         };
         const onTouchStart = (event: TouchEvent) => {
             if (overlayVisible()) return;
             if (event.touches.length !== 1) return;
             fingerDown = true;
             verticalGesture = false;
-            gestureStartY = window.scrollY;
             touchX = event.touches[0].clientX;
             touchY = event.touches[0].clientY;
             // A new touch relinquishes the previous menu alignment immediately,
             // including native gestures whose touchmove events Safari coalesces.
-            if (!slide && !locked) cancelNavigation();
+            if (!snapLocked && !slide && !locked) cancelNavigation();
         };
         const onTouchMove = (event: TouchEvent) => {
             if (overlayVisible()) return;
@@ -314,23 +316,19 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
             const dy = touchY - event.touches[0].clientY;
             const dx = event.touches[0].clientX - touchX;
-            if (slide || locked) { if (event.cancelable) event.preventDefault(); return; }
-            if (!verticalGesture && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
-                cancelNavigation();
+            if (snapLocked || slide || locked) {
+                if (Math.abs(dy) >= Math.abs(dx) && event.cancelable) event.preventDefault();
+                return;
+            }
+            if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
+                if (!verticalGesture) cancelNavigation();
                 verticalGesture = true;
                 inputPending = true;
-            }
-            if (!mobile.matches && !prepared && !state.failed && dy > 8 && dy > Math.abs(dx)) {
-                if (event.cancelable) event.preventDefault();
-                beginPreparation();
             }
         };
         const onTouchEnd = (event: TouchEvent) => {
             fingerDown = event.touches.length > 0;
-            if (!fingerDown) {
-                verticalGesture = false;
-                queueSectionSnap();
-            }
+            if (!fingerDown) verticalGesture = false;
         };
 
         const scrollToHome = () => {
@@ -485,14 +483,8 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 directStoriesSlide(false, "about");
                 return;
             }
-            if (mobile.matches || prepared || state.failed) {
-                prepared = true;
-                pendingSection = null;
-                scrollToSection(section);
-                return;
-            }
-            pendingSection = section;
-            beginPreparation();
+            pendingSection = null;
+            scrollToSection(section);
         };
         // Only correct an explicit menu arrival if the user is still there.
         // VisualViewport scroll events include Safari rubber-band offsets;
@@ -500,11 +492,16 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         const onDocumentScroll = () => {
             if (overlayVisible()) return;
             const y = window.scrollY;
-            if (Math.abs(y - lastScrollY) > .5 && !sectionTween && !navigationFrame && !slide && !locked && (fingerDown && verticalGesture || inputPending)) {
-                inputPending = true;
-                queueSectionSnap();
+            if (snapLocked) {
+                // Some iOS momentum scroll events arrive after overflow is
+                // disabled. Correct only during the short snap lock.
+                if (Math.abs(y - snapScrollY) > 1)
+                    window.scrollTo({ top: snapScrollY, behavior: "instant" });
+                return;
             }
+            const previous = lastScrollY;
             lastScrollY = y;
+            if (Math.abs(y - previous) > .5) snapNearBoundary(previous, y);
             if (!navigationFrame && followSection && alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) > 4) {
                 followSection = null;
@@ -513,7 +510,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             schedule();
         };
         const onViewportChange = () => {
-            if (slide || overlayVisible()) return;
+            if (snapLocked || slide || overlayVisible()) return;
             const stillAtArrival = alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) <= 4;
             // Do not recalculate the section dimensions during out-of-bounds
@@ -532,8 +529,9 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (overlayVisible()) return;
             if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
                 && !(event.target as Element | null)?.closest?.("button, input, textarea, select, [contenteditable]")) {
-                if (slide) { event.preventDefault(); return; }
+                if (snapLocked || slide || locked) { event.preventDefault(); return; }
                 cancelNavigation();
+                inputPending = true;
             }
         };
         const observer = new ResizeObserver(onViewportChange);

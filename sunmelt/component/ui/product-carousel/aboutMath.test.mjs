@@ -133,13 +133,18 @@ test("mobile phases stay continuous and tied to native scroll in both directions
     }
 });
 
-test("section snap uses actual stops and honors directional intent", async () => {
-    const { nearestSectionStop } = await import("./aboutMath.mjs");
+test("section snap activates only near an approaching boundary", async () => {
+    const { approachingSectionStop } = await import("./aboutMath.mjs");
     const stops = [0, 700, 1450, 2150];
-    assert.equal(nearestSectionStop(stops, 30, 0), 0);
-    assert.equal(nearestSectionStop(stops, 200, 0), 700);
-    assert.equal(nearestSectionStop(stops, 480, 700), 0);
-    assert.equal(nearestSectionStop(stops, 1370, 0), 1450);
-    assert.equal(nearestSectionStop(stops, 1720, 1450), 2150);
-    assert.equal(nearestSectionStop([], 88, 0), 88);
+    assert.equal(approachingSectionStop(stops, 100, 200, 42), null);
+    assert.equal(approachingSectionStop(stops, 600, 665, 42), 700);
+    assert.equal(approachingSectionStop(stops, 660, 715, 42), 700);
+    assert.equal(approachingSectionStop(stops, 700, 730, 42), null);
+    assert.equal(approachingSectionStop(stops, 800, 735, 42), 700);
+    assert.equal(approachingSectionStop(stops, 700, 670, 42), null);
+    assert.equal(approachingSectionStop(stops, 660, 680, 42, 700), null);
+    assert.equal(approachingSectionStop(stops, 600, 760, 42), null);
+    assert.equal(approachingSectionStop(stops, 30, 15, 42), 0);
+    assert.equal(approachingSectionStop(stops, 2200, 2180, 42), 2150);
+    assert.equal(approachingSectionStop(stops, 2150, 2180, 42), null);
 });
