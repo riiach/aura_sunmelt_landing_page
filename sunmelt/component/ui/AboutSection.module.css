@@ -410,3 +410,8 @@
         mask-image: linear-gradient(to bottom, transparent 0%, transparent 5%, rgba(0,0,0,.18) 13%, rgba(0,0,0,.68) 25%, #000 40%, #000 100%);
     }
 }
+
+@media (pointer: coarse) {
+    .section, .ingredientsSection { touch-action: pinch-zoom; }
+}
+.section, .ingredientsSection { transition: none; }

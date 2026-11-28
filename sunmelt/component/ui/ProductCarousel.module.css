@@ -355,3 +355,12 @@
 @media (hover: none) and (pointer: coarse) {
     .swipeHint { transition: none; }
 }
+
+/* Pinning changes no element geometry. Keep vertical touch movement on the
+   same thread as the WebGL scene in the animated region only. */
+@media (pointer: coarse) {
+    .frame, .hero, .stage { touch-action: pinch-zoom; }
+}
+.aboutTrack[data-section-pin="true"], .aboutTrack[data-section-pin="true"] .hero {
+    transition: none;
+}

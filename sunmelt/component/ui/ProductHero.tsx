@@ -66,7 +66,12 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         let pinLocked = false;
         let pinScrollY = 0;
         let lastPinnedSection: HTMLElement | null = null;
-        let pinPriorOverflow = "", pinPriorGutter = "";
+        let pinFrame = 0;
+        let momentumFrame = 0;
+        let touchControlled = false;
+        let touchConsumed = false;
+        let lastTouchY = 0, lastTouchTime = 0, touchVelocity = 0;
+        let inputDirection = 0;
         let fingerDown = false;
         let lastScrollY = window.scrollY;
         let verticalGesture = false;
@@ -119,14 +124,19 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             clearTimeout(pinTimer);
             if (!pinLocked) return;
             pinLocked = false;
-            html.style.overflowY = pinPriorOverflow;
-            html.style.scrollbarGutter = pinPriorGutter;
+            cancelAnimationFrame(pinFrame);
             root.removeAttribute("data-section-pin");
             lastScrollY = window.scrollY;
         };
+        const cancelMomentum = () => {
+            cancelAnimationFrame(momentumFrame);
+            momentumFrame = 0;
+        };
         const cancelSectionPin = () => {
+            cancelMomentum();
             releasePinLock();
             inputPending = false;
+            inputDirection = 0;
         };
         const cancelNavigation = () => {
             cancelSectionPin();
@@ -232,83 +242,142 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             publish(motion.matches && raw > 0 ? 1 : mobileAboutScrollProgress(raw, mobile.matches));
         };
         const schedule = () => { if (!scheduled) scheduled = requestAnimationFrame(update); };
-        // Native scrolling owns the entire approach. Only stop at the actual
-        // entry boundaries of About and Ingredients; no attraction or tween.
-        const pinBoundaries = () => [about, ingredientsMarker]
-            .map(element => ({ element, y: sectionDestination(element) }))
-            .sort((a, b) => a.y - b.y);
-        const pinAtBoundary = (previous: number, current: number) => {
-            if (!inputPending || pinLocked || navigationFrame || slide || locked || overlayVisible()) return;
-            if (lastPinnedSection && Math.abs(previous - sectionDestination(lastPinnedSection)) > 12)
-                lastPinnedSection = null;
-            const stops = pinBoundaries();
-            const excluded = lastPinnedSection ? sectionDestination(lastPinnedSection) : null;
-            const boundary = crossedPinBoundary(stops.map(stop => stop.y), previous, current, excluded);
-            if (boundary === null) return;
-            const destination = stops.find(stop => stop.y === boundary)?.element;
-            if (!destination) return;
-            lastPinnedSection = destination;
-            inputPending = false;
-            pinLocked = true;
-            pinScrollY = boundary;
-            pinPriorOverflow = html.style.overflowY;
-            pinPriorGutter = html.style.scrollbarGutter;
-            html.style.scrollbarGutter = "stable";
-            html.style.overflowY = "hidden";
-            root.setAttribute("data-section-pin", "true");
-            // Correct only the overshoot from the native scroll event, never
-            // move the page before it has actually reached the boundary.
-            window.scrollTo({ top: pinScrollY, behavior: "instant" });
+        // Use in-flow markers and cache their absolute coordinates after layout.
+        // Never measure the moving sticky Ingredients node as a pin destination.
+        let pinStops: { element: HTMLElement; y: number }[] = [];
+        const refreshPinStops = () => {
+            pinStops = [about, ingredientsMarker]
+                .map(element => ({ element, y: sectionDestination(element) }))
+                .sort((a, b) => a.y - b.y);
+        };
+        const writeScroll = (y: number) => {
+            const max = Math.max(0, html.scrollHeight - html.clientHeight);
+            window.scrollTo({ top: Math.max(0, Math.min(max, y)), behavior: "instant" });
+            lastScrollY = window.scrollY;
             if (scheduled) cancelAnimationFrame(scheduled);
             update();
-            pinTimer = setTimeout(() => {
+        };
+        const pinAtBoundary = (previous: number, proposed: number) => {
+            if (!inputPending || pinLocked || navigationFrame || slide || locked || overlayVisible()) return false;
+            // A browser resize or late momentum event is not a new reverse gesture.
+            if (Math.sign(proposed - previous) !== inputDirection) return false;
+            const excluded = pinStops.find(stop => stop.element === lastPinnedSection);
+            if (excluded && Math.abs(previous - excluded.y) > 24) lastPinnedSection = null;
+            const boundary = crossedPinBoundary(pinStops.map(stop => stop.y), previous, proposed,
+                lastPinnedSection ? excluded?.y ?? null : null);
+            if (boundary === null) return false;
+            const destination = pinStops.find(stop => stop.y === boundary)?.element;
+            if (!destination) return false;
+            lastPinnedSection = destination;
+            inputPending = false;
+            cancelMomentum();
+            pinLocked = true;
+            touchConsumed = fingerDown;
+            pinScrollY = boundary;
+            root.setAttribute("data-section-pin", "true");
+            // Clamp before applying the movement. No overflow/position change,
+            // no reflow, and no second reposition when the lock is released.
+            writeScroll(boundary);
+            const hold = () => {
                 if (!pinLocked) return;
+                if (Math.abs(window.scrollY - pinScrollY) > 1) writeScroll(pinScrollY);
+                pinFrame = requestAnimationFrame(hold);
+            };
+            pinFrame = requestAnimationFrame(hold);
+            pinTimer = setTimeout(() => {
                 releasePinLock();
-                window.scrollTo({ top: sectionDestination(destination), behavior: "instant" });
-                lastScrollY = window.scrollY;
                 inputPending = false;
+                inputDirection = 0;
                 schedule();
             }, 400);
+            return true;
+        };
+        const applyInputDelta = (delta: number) => {
+            if (!delta || pinLocked || overlayVisible()) return false;
+            const current = window.scrollY;
+            inputPending = true;
+            inputDirection = Math.sign(delta);
+            if (pinAtBoundary(current, current + delta)) return false;
+            writeScroll(current + delta);
+            return Math.abs(window.scrollY - current) > .1;
         };
         const onWheel = (event: WheelEvent) => {
-            if (overlayVisible()) return;
-            if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+            if (overlayVisible() || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
             if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
             if (pinLocked || slide || locked) { if (event.cancelable) event.preventDefault(); return; }
             cancelNavigation();
+            const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1);
             inputPending = true;
+            inputDirection = Math.sign(delta);
+            // Intercept only a wheel event that would cross an actual boundary.
+            // Ordinary wheel movement remains native.
+            if (event.cancelable && pinAtBoundary(window.scrollY, window.scrollY + delta)) event.preventDefault();
         };
         const onTouchStart = (event: TouchEvent) => {
-            if (overlayVisible()) return;
-            if (event.touches.length !== 1) return;
+            if (overlayVisible() || event.touches.length !== 1) return;
+            const target = event.target as Element | null;
             fingerDown = true;
             verticalGesture = false;
+            touchConsumed = pinLocked;
             touchX = event.touches[0].clientX;
-            touchY = event.touches[0].clientY;
-            // A new touch relinquishes the previous menu alignment immediately,
-            // including native gestures whose touchmove events Safari coalesces.
+            touchY = lastTouchY = event.touches[0].clientY;
+            lastTouchTime = performance.now();
+            touchVelocity = 0;
+            // Only the three animated sections need synchronized vertical
+            // input. Native article swipes, dialog scrolling and footer stay intact.
+            touchControlled = Boolean(target?.closest?.("[data-pin-touch-zone]"))
+                && !target?.closest?.('[data-rotate-control], nav[aria-label="Mobile navigation"], dialog');
             if (!pinLocked && !slide && !locked) cancelNavigation();
         };
         const onTouchMove = (event: TouchEvent) => {
-            if (overlayVisible()) return;
-            if (event.touches.length !== 1) return;
+            if (overlayVisible() || event.touches.length !== 1 || !fingerDown) return;
             if ((event.target as Element | null)?.closest?.("[data-rotate-control], [data-rotating='true']")) return;
             if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
-            const dy = touchY - event.touches[0].clientY;
-            const dx = event.touches[0].clientX - touchX;
-            if (pinLocked || slide || locked) {
+            const y = event.touches[0].clientY;
+            const dy = touchY - y, dx = event.touches[0].clientX - touchX;
+            if (pinLocked || touchConsumed || slide || locked) {
                 if (Math.abs(dy) >= Math.abs(dx) && event.cancelable) event.preventDefault();
+                lastTouchY = y;
                 return;
             }
-            if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
-                if (!verticalGesture) cancelNavigation();
+            if (!verticalGesture) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+                if (Math.abs(dx) >= Math.abs(dy)) { touchControlled = false; return; }
                 verticalGesture = true;
-                inputPending = true;
             }
+            const delta = lastTouchY - y;
+            const now = performance.now();
+            const dt = Math.max(8, now - lastTouchTime);
+            touchVelocity = touchVelocity * .45 + delta / dt * .55;
+            lastTouchY = y;
+            lastTouchTime = now;
+            inputPending = true;
+            inputDirection = Math.sign(delta) || inputDirection;
+            if (!touchControlled || !event.cancelable) return;
+            event.preventDefault();
+            applyInputDelta(delta);
         };
         const onTouchEnd = (event: TouchEvent) => {
             fingerDown = event.touches.length > 0;
-            if (!fingerDown) verticalGesture = false;
+            if (fingerDown) return;
+            const canGlide = touchControlled && verticalGesture && !touchConsumed && !pinLocked &&
+                !slide && !overlayVisible() && event.type === "touchend" &&
+                performance.now() - lastTouchTime < 100 && !motion.matches;
+            verticalGesture = false;
+            touchConsumed = false;
+            touchControlled = false;
+            if (!canGlide) return;
+            let velocity = Math.max(-2.4, Math.min(2.4, touchVelocity));
+            let last = performance.now();
+            const glide = (now: number) => {
+                momentumFrame = 0;
+                const dt = Math.min(32, Math.max(1, now - last));
+                last = now;
+                velocity *= Math.exp(-dt / 170);
+                if (Math.abs(velocity) < .025 || !applyInputDelta(velocity * dt)) return;
+                momentumFrame = requestAnimationFrame(glide);
+            };
+            momentumFrame = requestAnimationFrame(glide);
         };
 
         const scrollToHome = () => {
@@ -480,7 +549,10 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             }
             const previous = lastScrollY;
             lastScrollY = y;
-            if (Math.abs(y - previous) > .5) pinAtBoundary(previous, y);
+            // Native fallback (e.g. keyboard or a gesture starting in Stories).
+            // Controlled touch/wheel steps already checked the boundary before moving.
+            if (Math.abs(y - previous) > .5 && !momentumFrame && !(fingerDown && touchControlled))
+                pinAtBoundary(previous, y);
             if (!navigationFrame && followSection && alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) > 4) {
                 followSection = null;
@@ -500,6 +572,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 return;
             }
             syncViewport();
+            refreshPinStops();
             if (followSection && !navigationFrame && !locked && stillAtArrival) {
                 alignSection(followSection);
             } else schedule();
@@ -511,6 +584,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 if (pinLocked || slide || locked) { event.preventDefault(); return; }
                 cancelNavigation();
                 inputPending = true;
+                inputDirection = ["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey) ? -1 : 1;
             }
         };
         const observer = new ResizeObserver(onViewportChange);
@@ -526,6 +600,8 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         visual?.addEventListener("scroll", schedule, { passive: true });
         window.addEventListener("keydown", onScrollKey);
         syncViewport();
+        refreshPinStops();
+        document.fonts?.ready.then(() => { if (root.isConnected && !pinLocked) refreshPinStops(); });
         window.addEventListener("wheel", onWheel, { passive: false });
         window.addEventListener("touchstart", onTouchStart, { passive: true });
         window.addEventListener("touchmove", onTouchMove, { passive: false });
@@ -581,7 +657,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
     return (
         <div id="home" ref={trackRef} className={styles.aboutTrack} data-intro-phase={introPhase}>
             <main className={styles.sections}>
-                <div ref={frameRef} className={styles.frame}>
+                <div ref={frameRef} className={styles.frame} data-pin-touch-zone>
                     {/* Hero background preview: artwork and glass flutes disabled together.
                     <div className={styles.backdrop} aria-hidden="true">
                         {imageBackgrounds.map(flavor => (

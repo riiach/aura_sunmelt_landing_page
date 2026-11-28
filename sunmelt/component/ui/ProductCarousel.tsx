@@ -71,7 +71,7 @@ const ProductCarousel = ({ onProductChange, onIntroPhase, onIntroProgress, about
     }, [onProductChange, onIntroPhase, onIntroProgress, aboutState]);
 
     return (
-        <section aria-label="Sunmelt product carousel" className={styles.hero} data-carousel-phase={introPhase}>
+        <section data-pin-touch-zone aria-label="Sunmelt product carousel" className={styles.hero} data-carousel-phase={introPhase}>
             <div
                 ref={stageRef}
                 tabIndex={introPhase === "active" && !error && !aboutInteractive ? 0 : -1}
