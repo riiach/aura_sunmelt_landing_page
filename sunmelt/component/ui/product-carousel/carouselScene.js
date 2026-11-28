@@ -201,10 +201,12 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const aboutProgress = () => Math.max(displayAboutProgress, aboutState?.current?.progress || 0);
     const ingredientsProgress = () => {
         const first = aboutState?.current?.target?.closest("section");
-        const next = aboutState?.current?.ingredientsTarget?.closest("section");
+        // Ingredients itself is sticky. Its in-flow marker is the real
+        // section boundary and does not change when the panel sticks.
+        const next = trackElement?.querySelector("[data-ingredients-stop]");
         if (!first || !next) return 0;
         const visual = window.visualViewport;
-        const viewportTop = visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
+        const viewportTop = !mobileLanding.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
         return ingredientsScrollProgress(first.getBoundingClientRect().top, next.getBoundingClientRect().top, viewportTop);
     };
     const reduced = () => motionPreference.matches;
@@ -498,8 +500,9 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         camera.updateMatrixWorld();
         const tile = aboutState?.current?.target?.getBoundingClientRect();
         const ingredientTile = aboutState?.current?.ingredientsTarget?.getBoundingClientRect();
-        const ingredientBlend = ingredientTile ? (mobileLanding.matches
-            ? ingredientsRotationProgress(ingredientProgress) : ingredientProgress) : 0;
+        // Position follows the real scroll fraction; ease only orientation,
+        // rather than applying easing twice to both the position and turn.
+        const ingredientBlend = ingredientTile ? ingredientProgress : 0;
         const ingredientTurn = ingredientsRotationProgress(ingredientBlend);
         const rect = stage.getBoundingClientRect();
         let landingScale = 1.05;
@@ -508,7 +511,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
             const mobileAbout = window.matchMedia("(max-width: 767px)").matches;
             const centerX = tile.left + tile.width * .5;
             const visual = window.visualViewport;
-            const viewportTop = visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
+            const viewportTop = !mobileLanding.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
             const aboutSection = aboutState?.current?.target?.closest("section");
             const centerY = reverseLandingTargetY(tile.top + tile.height * .5,
                 aboutSection?.getBoundingClientRect().top ?? viewportTop, viewportTop, reversing);

@@ -9,7 +9,7 @@ interface AboutSectionProps {
 }
 
 const AboutSection = ({ tileRef, interactive }: AboutSectionProps) => (
-    <section data-pin-touch-zone id="about" className={styles.section} aria-labelledby="about-title" inert={!interactive}>
+    <section id="about" className={styles.section} aria-labelledby="about-title" inert={!interactive}>
         <div className={styles.inner}>
             <div className={styles.copy}>
                 <h2 id="about-title" className={styles.title}>A taste of sunshine, melted into a brighter kind of soda.</h2>
@@ -39,7 +39,7 @@ const iceClusters = [
 ];
 
 export const IngredientsSection = ({ tileRef, interactive }: AboutSectionProps) => (
-    <section data-pin-touch-zone id="ingredients" className={styles.ingredientsSection} aria-labelledby="ingredients-title" inert={!interactive}>
+    <section id="ingredients" className={styles.ingredientsSection} aria-labelledby="ingredients-title" inert={!interactive}>
         <div className={styles.ingredientsFrost} aria-hidden="true" />
         <div className={styles.scatteredIce} aria-hidden="true">
             {iceClusters.map(({ side, cells }) => (
