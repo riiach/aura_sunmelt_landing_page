@@ -302,7 +302,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const onRotateVisibility = () => { if (document.hidden) stopHeldRotation(); };
     const onRotatePreference = () => { stopHeldRotation(); syncRotateControl(); };
     const render = (_time, deltaMs) => {
-        if (disposed) return;
+        if (disposed || document.documentElement.hasAttribute("data-modal-scroll-lock")) return;
         const state = aboutState?.current;
         // Leaving Home consumes the initial tutorial even without a long press.
         // Ordinary drag/snap interruptions still allow it during the first visit.
@@ -579,7 +579,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const resize = () => {
         const width = stage.clientWidth;
         const height = stage.clientHeight;
-        if (!width || !height || disposed) return;
+        if (!width || !height || disposed || document.documentElement.hasAttribute("data-modal-scroll-lock")) return;
 
         worldWidth = getLayout(width);
         const aspect = width / height;
@@ -895,7 +895,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const observer = new ResizeObserver(resize);
     observer.observe(stage);
     const onAboutScroll = () => {
-        if (aboutProgress() > 0) invalidate();
+        if (!document.documentElement.hasAttribute("data-modal-scroll-lock") && aboutProgress() > 0) invalidate();
     };
     // Text wrapping, font loading and viewport changes can resize the ice
     // independently of the hero canvas. Keep its live landing target in sync.
@@ -907,6 +907,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     // Short mobile viewports may scroll past the initial About landing point.
     // Re-project the can onto its real ice grid as the document continues moving.
     window.addEventListener("scroll", onAboutScroll, { passive: true });
+    window.addEventListener("sunmelt:modal-scroll-unlocked", resize);
     window.visualViewport?.addEventListener("resize", onAboutScroll, { passive: true });
     window.visualViewport?.addEventListener("scroll", onAboutScroll, { passive: true });
     const visibility = new IntersectionObserver(entries => {
@@ -1009,6 +1010,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         observer.disconnect();
         aboutArtworkObserver.disconnect();
         window.removeEventListener("scroll", onAboutScroll);
+        window.removeEventListener("sunmelt:modal-scroll-unlocked", resize);
         window.visualViewport?.removeEventListener("resize", onAboutScroll);
         window.visualViewport?.removeEventListener("scroll", onAboutScroll);
         if (hero) hero.style.overflow = originalOverflow;

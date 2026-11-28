@@ -1,44 +1,42 @@
-// Keep the document stationary while a full-screen modal is visible,
-// including its exit animation. Avoid position:fixed on body, which
-// would disturb sticky hero/ingredients layouts behind the sliding panel.
+// Shared full-screen modal lock (including exit animation).
 let count = 0;
 let restore: (() => void) | undefined;
-
 export function lockPageScroll(): () => void {
     if (count++ === 0) {
         const root = document.documentElement;
+        const body = document.body;
         const x = window.scrollX, y = window.scrollY;
-        const keepPosition = () => {
-            if (Math.abs(window.scrollX - x) > 1 || Math.abs(window.scrollY - y) > 1)
-                window.scrollTo({ left: x, top: y, behavior: "instant" });
+        const previous = {
+            position: body.style.position, top: body.style.top, left: body.style.left,
+            width: body.style.width, overflow: body.style.overflow,
         };
+        // iOS Safari can still move a document with overflow:hidden alone.
+        // Freeze the body at its exact visible offset for the modal lifetime.
+        root.setAttribute("data-modal-scroll-lock", "");
+        Object.assign(body.style, {
+            position: "fixed", top: `-${y}px`, left: `-${x}px`, width: "100%", overflow: "hidden",
+        });
         const preventOutside = (event: Event) => {
             const target = event.target;
-            if (!(target instanceof Element) ||
-                !target.closest("dialog[open]")) {
+            if (!(target instanceof Element) || !target.closest("dialog[open]")) {
                 if (event.cancelable) event.preventDefault();
             }
         };
-        root.setAttribute("data-modal-scroll-lock", "");
         document.addEventListener("wheel", preventOutside, { capture: true, passive: false });
         document.addEventListener("touchmove", preventOutside, { capture: true, passive: false });
-        window.addEventListener("scroll", keepPosition, { passive: true });
-        keepPosition();
         restore = () => {
-            window.removeEventListener("scroll", keepPosition);
             document.removeEventListener("wheel", preventOutside, true);
             document.removeEventListener("touchmove", preventOutside, true);
+            Object.assign(body.style, previous);
+            window.scrollTo({ left: x, top: y, behavior: "instant" });
             root.removeAttribute("data-modal-scroll-lock");
-            keepPosition();
+            window.dispatchEvent(new Event("sunmelt:modal-scroll-unlocked"));
         };
     }
     let released = false;
     return () => {
         if (released) return;
         released = true;
-        if (--count === 0) {
-            restore?.();
-            restore = undefined;
-        }
+        if (--count === 0) { restore?.(); restore = undefined; }
     };
 }

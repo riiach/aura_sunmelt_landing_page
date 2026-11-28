@@ -69,7 +69,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         let priorOverflow = "", priorGutter = "";
         let safetyTimer: ReturnType<typeof setTimeout> | undefined;
         let touchX = 0, touchY = 0;
-        const overlayVisible = () => Boolean(root.querySelector("dialog[open]"));
+        const overlayVisible = () => html.hasAttribute("data-modal-scroll-lock") || Boolean(root.querySelector("dialog[open]"));
         let slide: Animation | null = null;
         let finishSlide: (() => void) | null = null;
         const top = () => window.scrollY + root.getBoundingClientRect().top;
@@ -424,6 +424,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         // VisualViewport scroll events include Safari rubber-band offsets;
         // they must not resize sections or trigger another document scroll.
         const onDocumentScroll = () => {
+            if (overlayVisible()) return;
             if (!navigationFrame && followSection && alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) > 4) {
                 followSection = null;
@@ -462,6 +463,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         const ingredients = root.querySelector<HTMLElement>("#ingredients");
         if (ingredients) observer.observe(ingredients);
         window.addEventListener("scroll", onDocumentScroll, { passive: true });
+        window.addEventListener("sunmelt:modal-scroll-unlocked", schedule);
         window.addEventListener("resize", onViewportChange, { passive: true });
         visual?.addEventListener("resize", onViewportChange, { passive: true });
         visual?.addEventListener("scroll", schedule, { passive: true });
@@ -499,6 +501,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             cancelNavigation();
             observer.disconnect();
             window.removeEventListener("scroll", onDocumentScroll);
+            window.removeEventListener("sunmelt:modal-scroll-unlocked", schedule);
             window.removeEventListener("resize", onViewportChange);
             visual?.removeEventListener("resize", onViewportChange);
             visual?.removeEventListener("scroll", schedule);

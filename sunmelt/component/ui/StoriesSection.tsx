@@ -51,6 +51,8 @@ const StoriesSection = ({ className }: { className?: string }) => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         let destination: number | null = null;
         let touching = false;
+        let gesture: { id: number; x: number; y: number; start: number; axis: "pending" | "x" | "y" } | null = null;
+        let suppressClick = false;
         const snapPoints = () => {
             const max = Math.max(0, rail.scrollWidth - rail.clientWidth);
             const cards = Array.from(rail.children);
@@ -64,24 +66,27 @@ const StoriesSection = ({ className }: { className?: string }) => {
             tween?.kill();
             tween = null;
             destination = null;
+            rail.removeAttribute("data-gsap-scrolling");
         };
         const nearest = (points: number[], position: number) =>
             points.reduce((best, point) => Math.abs(point - position) < Math.abs(best - position) ? point : best, points[0]);
         const snapTo = (target: number) => {
-            cancelSnap();
             const from = rail.scrollLeft;
+            cancelSnap();
+            rail.dataset.gsapScrolling = "true";
+            rail.scrollLeft = from;
             if (Math.abs(from - target) <= 1 || reduced.matches) {
                 rail.scrollLeft = target;
+                rail.removeAttribute("data-gsap-scrolling");
                 update();
                 return;
             }
             destination = target;
-            // Animate the native scroll offset; do not fight CSS snap or
-            // intercept vertical page scrolling / native touch momentum.
+            rail.dataset.gsapScrolling = "true";
             const proxy = { x: from };
             tween = gsap.to(proxy, {
                 x: target,
-                duration: .48,
+                duration: window.matchMedia("(max-width: 767px)").matches ? .32 : .48,
                 ease: "power3.out",
                 onUpdate: () => {
                     rail.scrollLeft = proxy.x;
@@ -91,6 +96,7 @@ const StoriesSection = ({ className }: { className?: string }) => {
                     rail.scrollLeft = target;
                     tween = null;
                     destination = null;
+                    rail.removeAttribute("data-gsap-scrolling");
                     update();
                 },
             });
@@ -109,10 +115,53 @@ const StoriesSection = ({ className }: { className?: string }) => {
             update();
             if (!tween) queueSnap();
         };
-        const onTouchStart = () => { touching = true; cancelSnap(); };
-        const onTouchEnd = (event: TouchEvent) => {
-            touching = event.touches.length > 0;
-            if (!touching) queueSnap();
+        const onPointerDown = (event: PointerEvent) => {
+            if (event.pointerType === "mouse" || !event.isPrimary) return;
+            cancelSnap();
+            suppressClick = false;
+            touching = true;
+            gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, start: rail.scrollLeft, axis: "pending" };
+        };
+        const onPointerMove = (event: PointerEvent) => {
+            if (!gesture || event.pointerId !== gesture.id) return;
+            const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+            if (gesture.axis === "pending") {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) return;
+                gesture.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+                if (gesture.axis === "x") {
+                    rail.dataset.gsapScrolling = "true";
+                    rail.setPointerCapture(event.pointerId);
+                    suppressClick = true;
+                }
+            }
+            if (gesture.axis !== "x") return;
+            if (event.cancelable) event.preventDefault();
+            rail.scrollLeft = gesture.start - dx;
+            update();
+        };
+        const finishPointer = (event: PointerEvent) => {
+            if (!gesture || event.pointerId !== gesture.id) return;
+            const drag = gesture;
+            gesture = null;
+            touching = false;
+            if (rail.hasPointerCapture(event.pointerId)) rail.releasePointerCapture(event.pointerId);
+            if (drag.axis === "x") {
+                const points = snapPoints();
+                const origin = nearest(points, drag.start);
+                const shift = rail.scrollLeft - drag.start;
+                const step = Math.abs(shift) > 28 ? Math.sign(shift) : 0;
+                const nearestPoint = nearest(points, rail.scrollLeft);
+                const index = points.indexOf(origin);
+                const target = nearestPoint === origin && step
+                    ? points[Math.max(0, Math.min(points.length - 1, index + step))]
+                    : nearestPoint;
+                snapTo(target);
+            } else queueSnap();
+        };
+        const onClickCapture = (event: MouseEvent) => {
+            if (!suppressClick) return;
+            suppressClick = false;
+            if (event.detail !== 0) { event.preventDefault(); event.stopPropagation(); }
         };
         const onScrollEnd = () => { if (!touching && !tween) settle(); };
         moveRef.current = direction => {
@@ -130,10 +179,12 @@ const StoriesSection = ({ className }: { className?: string }) => {
         rail.addEventListener("scroll", onScroll, { passive: true });
         rail.addEventListener("scrollend", onScrollEnd);
         rail.addEventListener("wheel", cancelSnap, { passive: true });
-        rail.addEventListener("pointerdown", cancelSnap, { passive: true });
-        rail.addEventListener("touchstart", onTouchStart, { passive: true });
-        rail.addEventListener("touchend", onTouchEnd, { passive: true });
-        rail.addEventListener("touchcancel", onTouchEnd, { passive: true });
+        rail.addEventListener("pointerdown", onPointerDown, { passive: true });
+        rail.addEventListener("pointermove", onPointerMove, { passive: false });
+        rail.addEventListener("pointerup", finishPointer);
+        rail.addEventListener("pointercancel", finishPointer);
+        rail.addEventListener("lostpointercapture", finishPointer);
+        rail.addEventListener("click", onClickCapture, true);
         update();
         return () => {
             cancelSnap();
@@ -143,10 +194,12 @@ const StoriesSection = ({ className }: { className?: string }) => {
             rail.removeEventListener("scroll", onScroll);
             rail.removeEventListener("scrollend", onScrollEnd);
             rail.removeEventListener("wheel", cancelSnap);
-            rail.removeEventListener("pointerdown", cancelSnap);
-            rail.removeEventListener("touchstart", onTouchStart);
-            rail.removeEventListener("touchend", onTouchEnd);
-            rail.removeEventListener("touchcancel", onTouchEnd);
+            rail.removeEventListener("pointerdown", onPointerDown);
+            rail.removeEventListener("pointermove", onPointerMove);
+            rail.removeEventListener("pointerup", finishPointer);
+            rail.removeEventListener("pointercancel", finishPointer);
+            rail.removeEventListener("lostpointercapture", finishPointer);
+            rail.removeEventListener("click", onClickCapture, true);
         };
     }, []);
 
