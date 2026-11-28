@@ -106,3 +106,16 @@ export const crossedPinBoundary = (stops, previous, current, excluded = null) =>
     if (!candidates.length) return null;
     return current > previous ? Math.min(...candidates) : Math.max(...candidates);
 };
+
+// Mobile: spread the full landing turn evenly over its scroll interval,
+// with short ramps at both ends instead of a second cubic acceleration.
+export const mobileLandingTurn = progress => {
+    const p = clamp((progress - .68) / .32);
+    const ramp = .12;
+    if (p < ramp) return p * p / (2 * ramp * (1 - ramp));
+    if (p > 1 - ramp) return 1 - (1 - p) ** 2 / (2 * ramp * (1 - ramp));
+    return (p - ramp / 2) / (1 - ramp);
+};
+// The copy must not appear underneath the departing can. Reveal it near
+// the end of the landing while retaining the glass artwork's original fade.
+export const mobileAboutCopyFade = progress => ease(progress, .89, .99);

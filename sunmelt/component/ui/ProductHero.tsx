@@ -8,7 +8,7 @@ import Footer from "../../layout/Footer";
 import ContactPanel from "../../layout/ContactPanel";
 import type { AboutSceneState, IntroPhase } from "./ProductCarousel";
 import AboutSection, { IngredientsSection } from "./AboutSection";
-import { aboutPhases, aboutScrollProgress, mobileAboutScrollProgress, crossedPinBoundary, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
+import { aboutPhases, aboutScrollProgress, mobileAboutScrollProgress, crossedPinBoundary, mobileAboutCopyFade, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
 import styles from "./ProductCarousel.module.css";
 
 /* Temporarily disabled for the white-background preview.
@@ -179,7 +179,10 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             state.ingredientsTarget = ingredientsRef.current;
             root.style.setProperty("--about-land", String(phases.land));
             // Keep About readable even when WebGL cannot render the transition.
-            if (state.failed) root.style.setProperty("--about-content-fade", String(phases.reveal));
+            if (state.failed) {
+                root.style.setProperty("--about-content-fade", String(phases.reveal));
+                root.style.setProperty("--about-copy-fade", String(mobileAboutCopyFade(progress)));
+            }
             const interactive = progress >= .985;
             root.dataset.aboutActive = String(interactive);
             setAboutInteractive(interactive);

@@ -3,7 +3,7 @@ import { gsap } from "gsap";
 import { createCanAssets, flavors, frontRotation } from "./createCan";
 import { wrap, mod, getLayout, getSnap, rightTilt, isSelected, introPoseAt, introSpreadAt } from "./carouselMath.mjs";
 import { createStudio, createContactShadows } from "./studio";
-import { aboutPhases, nearestFlavorPosition, preparationDuration, preparationProgress, MANGO_READY, advanceAboutProgress, ingredientsScrollProgress, ingredientsRotationProgress, advanceMobileLandingSpin, reverseLandingTargetY } from "./aboutMath.mjs";
+import { aboutPhases, nearestFlavorPosition, preparationDuration, preparationProgress, MANGO_READY, advanceAboutProgress, ingredientsScrollProgress, ingredientsRotationProgress, advanceMobileLandingSpin, reverseLandingTargetY, mobileLandingTurn, mobileAboutCopyFade } from "./aboutMath.mjs";
 
 // Keep the hint dismissed for this document, even if the scene is remounted.
 // A reload creates a new document and starts with a fresh hint.
@@ -344,7 +344,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         if (state?.snapToProgress) state.snapToProgress = false;
         const progress = displayAboutProgress;
         const reversing = requestedProgress < progress;
-        const targetSpin = aboutPhases(progress).land;
+        const targetSpin = mobileLanding.matches ? mobileLandingTurn(progress) : aboutPhases(progress).land;
         const nextSpin = advanceMobileLandingSpin(landingSpin, targetSpin, dt, instantSpin);
         const spinChanged = nextSpin !== landingSpin;
         landingSpin = nextSpin;
@@ -354,6 +354,11 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         if (!state?.failed && contentFade !== lastContentFade) {
             trackElement?.style.setProperty("--about-content-fade", String(contentFade));
             lastContentFade = contentFade;
+        }
+        if (!state?.failed && mobileLanding.matches) {
+            const copyFade = String(mobileAboutCopyFade(progress));
+            if (trackElement?.style.getPropertyValue("--about-copy-fade") !== copyFade)
+                trackElement?.style.setProperty("--about-copy-fade", copyFade);
         }
         if (progress > 0 && mangoIndex >= 0) {
             updateFlavorLabels(0);
