@@ -91,6 +91,12 @@ export const mobileAboutScrollProgress = (raw, mobile = true) => {
 
 // A boundary is eligible only once native scrolling reaches or crosses it.
  // No threshold, anticipation or nearest-section attraction.
+/** @param {number[]} stops
+ * @param {number} previous
+ * @param {number} current
+ * @param {number | null} [excluded]
+ * @returns {number | null}
+ */
 export const crossedPinBoundary = (stops, previous, current, excluded = null) => {
     if (current === previous) return null;
     const candidates = stops.filter(stop => {
