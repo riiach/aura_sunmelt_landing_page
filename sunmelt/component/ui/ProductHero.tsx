@@ -123,6 +123,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             html.style.overflowY = pinPriorOverflow;
             html.style.scrollbarGutter = pinPriorGutter;
             root.removeAttribute("data-section-pin");
+            state.pinned = undefined;
             lastScrollY = window.scrollY;
         };
         const cancelSectionPin = () => {
@@ -226,6 +227,11 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 if (Math.abs(root.getBoundingClientRect().top) > 1) pinToHero();
                 return;
             }
+            if (state.pinned) {
+                // Do not derive progress from transient Safari scroll offsets.
+                publish(1);
+                return;
+            }
             const remaining = aboutRemaining();
             const raw = Math.abs(root.getBoundingClientRect().top - visualTop()) <= 2
                 ? 0 : remaining <= 1 ? 1 : Math.max(0, Math.min(1, 1 - remaining / scrollRange()));
@@ -260,9 +266,11 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             pinLocked = true;
             consumedTouch = fingerDown;
             pinScrollY = boundary;
+            state.pinned = { scrollY: boundary, ingredients: destination === ingredientsMarker };
             pinPriorOverflow = html.style.overflowY;
             pinPriorGutter = html.style.scrollbarGutter;
-            html.style.scrollbarGutter = "stable";
+            // Avoid changing the mobile viewport width at pin entry.
+            if (!mobile.matches) html.style.scrollbarGutter = "stable";
             html.style.overflowY = "hidden";
             root.setAttribute("data-section-pin", "true");
             // Correct only the overshoot from the native scroll event, never

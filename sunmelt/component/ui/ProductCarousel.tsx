@@ -14,6 +14,8 @@ export interface AboutSceneState {
     returnToMango: boolean;
     preparing: boolean;
     snapToProgress?: boolean;
+    // One immutable landing pose for each 400ms section pin.
+    pinned?: { scrollY: number; ingredients: boolean };
     failed: boolean;
     onPrepared?: () => void;
 }
