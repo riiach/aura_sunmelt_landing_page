@@ -36,6 +36,8 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const hero = stage.parentElement;
     const trackElement = hero?.parentElement;
     const originalOverflow = hero?.style.overflow || "";
+    const touchViewport = window.matchMedia("(any-pointer: coarse)");
+    const touchBufferHeight = height => Math.ceil(Math.min(height + 180, Math.max(height, window.screen.height)));
     let canvasWidth = 0, canvasHeight = 0;
     const sizeCanvas = (width, height) => {
         if (canvasWidth === width && canvasHeight === height) return;
@@ -48,7 +50,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         const width = stage.clientWidth, height = stage.clientHeight;
         if (!width || !height) return;
         let extra = 0;
-        if (landing && hero && trackElement) {
+        if (!touchViewport.matches && landing && hero && trackElement) {
             const rect = stage.getBoundingClientRect();
             const visual = window.visualViewport;
             const visibleBottom = visual && Math.abs(visual.scale - 1) < .01
@@ -59,11 +61,9 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
             const bottom = Math.min(viewportBottom, trackElement.getBoundingClientRect().bottom);
             extra = Math.max(0, Math.ceil(bottom - rect.bottom));
         }
-        if (width < 768) {
-            // Allocate a stable buffer for the phone, rather than rebuilding
-            // the WebGL drawing buffer each time the browser toolbar moves.
-            const fullHeight = Math.min(height + 180, Math.max(height, window.screen.height));
-            extra = Math.ceil(fullHeight - height);
+        if (touchViewport.matches) {
+            // A steady backing buffer survives Safari's expanding and collapsing toolbar.
+            extra = touchBufferHeight(height) - height;
         }
         const overflow = landing && extra > 0 ? "visible" : originalOverflow;
         if (hero && hero.style.overflow !== overflow) hero.style.overflow = overflow;
@@ -207,7 +207,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         const next = trackElement?.querySelector("[data-ingredients-stop]");
         if (!first || !next) return 0;
         const visual = window.visualViewport;
-        const viewportTop = !mobileLanding.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
+        const viewportTop = !touchViewport.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
         return ingredientsScrollProgress(first.getBoundingClientRect().top, next.getBoundingClientRect().top, viewportTop);
     };
     const reduced = () => motionPreference.matches;
@@ -517,7 +517,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
             const mobileAbout = window.matchMedia("(max-width: 767px)").matches;
             const centerX = tile.left + tile.width * .5;
             const visual = window.visualViewport;
-            const viewportTop = !mobileLanding.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
+            const viewportTop = !touchViewport.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
             const aboutSection = aboutState?.current?.target?.closest("section");
             const centerY = reverseLandingTargetY(tile.top + tile.height * .5,
                 aboutSection?.getBoundingClientRect().top ?? viewportTop, viewportTop, reversing);
@@ -602,8 +602,8 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         // Use Retina detail without allowing large canvases to overwhelm the GPU.
         // Budget the full extended landing buffer, not just the visible hero.
         const compact = width < 1024;
-        const bufferHeight = width < 768
-            ? Math.ceil(Math.min(height + 180, Math.max(height, window.screen.height)))
+        const bufferHeight = touchViewport.matches
+            ? touchBufferHeight(height)
             : Math.max(height, Math.ceil(window.innerHeight));
         const pixelBudget = compact ? 3500000 : 6500000;
         const pixelRatio = Math.min(window.devicePixelRatio || 1, compact ? 2.5 : 2.5,

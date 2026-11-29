@@ -31,6 +31,15 @@
         linear-gradient(180deg, #f0efed 0%, #f6f5f4 48%, #fbfbfa 82%, #fff 98%);
 }
 @media (prefers-reduced-motion: no-preference) and (not (pointer: coarse)) {
+    .aboutPinTrack > section {
+        position: sticky;
+        top: 0;
+    }
+    .aboutPinTrack::after {
+        content: "";
+        display: block;
+    }
+    .aboutPinTrack::after,
     .ingredientsHold { height: calc(var(--screen-height) * 0.45); }
 }
 /* The end of the page paints as one surface above the sticky 3D scene. */
@@ -154,7 +163,7 @@
     outline-offset: -4px;
 }
 /* Vertical movement in the pinned sequence is clamped before paint. */
-.aboutTrack[data-gesture-pins] :is(.frame, .hero, .aboutPinTrack, [id="ingredients"], .ingredientsHold) {
+.aboutTrack[data-gesture-pins] :is(.frame, .hero, .stage, .aboutPinTrack, #about, #ingredients, .ingredientsHold) {
     touch-action: pinch-zoom;
 }
 .hero[data-carousel-phase]:not([data-carousel-phase="active"]) .stage { cursor: default; }

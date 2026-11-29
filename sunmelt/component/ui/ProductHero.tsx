@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gsap } from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
 import type { ReactNode } from "react";
 import ProductCarousel from "./ProductCarousel";
 import StoriesSection from "./StoriesSection";
@@ -62,6 +61,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         if (!about || !stories || !storiesPanel || !storiesSlot || !aboutStart || !ingredientsStart) return;
         const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
         const mobile = window.matchMedia("(max-width: 767px)");
+        const touchViewport = window.matchMedia("(any-pointer: coarse)");
         const state = aboutState.current;
         const html = document.documentElement;
         let scheduled = 0, navigationFrame = 0;
@@ -79,7 +79,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         let finishSlide: (() => void) | null = null;
         const top = () => window.scrollY + root.getBoundingClientRect().top;
         const aboutTop = () => window.scrollY + aboutStart.getBoundingClientRect().top;
-        const visualTop = () => !mobile.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
+        const visualTop = () => !touchViewport.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
         const aboutRemaining = () => aboutStart.getBoundingClientRect().top - visualTop();
         const sectionDestination = (section: HTMLElement) =>
             Math.max(0, Math.min(html.scrollHeight - html.clientHeight,
@@ -91,13 +91,13 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 window.innerHeight, html.clientHeight, visual?.height,
                 visual?.scale, visual?.offsetTop,
             );
-            // The phone's browser bars resize the visual viewport during a
+            // Touch browsers can resize the visual viewport during a
             // swipe. Keep the section geometry tied to the stable hero frame
             // so the ice-grid destination does not jump mid-gesture.
-            const stablePhoneHeight = Math.max(1, frame.clientHeight);
+            const stableTouchHeight = Math.max(1, frame.clientHeight);
             for (const [key, value] of [
-                ["--about-view-height", `${mobile.matches ? stablePhoneHeight : visibleHeight}px`],
-                ["--about-scroll-height", `${mobile.matches ? stablePhoneHeight : scrollHeight}px`],
+                ["--about-view-height", `${touchViewport.matches ? stableTouchHeight : visibleHeight}px`],
+                ["--about-scroll-height", `${touchViewport.matches ? stableTouchHeight : scrollHeight}px`],
             ]) {
                 if (root.style.getPropertyValue(key) !== value) root.style.setProperty(key, value);
             }
@@ -113,6 +113,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         const cancelNavigation = () => {
             if (sectionStep) gsap.ticker.remove(sectionStep);
             sectionStep = null;
+            html.removeAttribute("data-section-transition");
             if (navigationFrame) cancelAnimationFrame(navigationFrame);
             navigationFrame = 0;
             followSection = null;
@@ -123,16 +124,18 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             followSection = section;
             syncViewport();
             const from = window.scrollY;
-            if (motion.matches || Math.abs(from - sectionDestination(section)) <= 1) {
+            const target = sectionDestination(section);
+            if (motion.matches || Math.abs(from - target) <= 1) {
                 alignSection(section);
                 return;
             }
+            // Keep the browser's native momentum out of the scripted transition.
+            html.setAttribute("data-section-transition", "");
             let elapsed = 0;
             sectionStep = (_time, deltaMs) => {
                 // After a slow WebGL frame, continue from the last painted pose.
                 elapsed += Math.min(deltaMs, 32);
                 const progress = Math.min(1, elapsed / duration);
-                const target = sectionDestination(section);
                 window.scrollTo({
                     top: from + (target - from) * aboutNavigationEase(progress),
                     behavior: "instant",
@@ -142,7 +145,9 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 if (progress === 1 && sectionStep) {
                     gsap.ticker.remove(sectionStep);
                     sectionStep = null;
+                    syncViewport();
                     alignSection(section);
+                    html.removeAttribute("data-section-transition");
                 }
             };
             // Publish the section position before the carousel renders on this tick.
@@ -533,7 +538,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             schedule();
         };
         const onViewportChange = () => {
-            if (slide || overlayVisible()) return;
+            if (sectionStep || slide || overlayVisible()) return;
             const stillAtArrival = alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) <= 4;
             // Do not recalculate the section dimensions during out-of-bounds
@@ -577,17 +582,6 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         window.addEventListener("pointerdown", onPointerDown);
         window.addEventListener("keydown", onScrollKey);
         syncViewport();
-        gsap.registerPlugin(ScrollTrigger);
-        const pins = gsap.matchMedia();
-        pins.add("(prefers-reduced-motion: no-preference) and (not (pointer: coarse))", () => {
-            ScrollTrigger.create({
-                trigger: aboutStart,
-                pin: about,
-                start: "top top",
-                end: () => "+=" + frame.clientHeight * 0.45,
-                anticipatePin: 1,
-            });
-        });
         window.addEventListener("wheel", onWheel, { passive: false });
         window.addEventListener("touchstart", onTouchStart, { passive: true });
         root.dataset.gesturePins = "true";
@@ -622,7 +616,6 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             cancelAnimationFrame(scheduled);
             cancelNavigation();
             observer.disconnect();
-            pins.revert();
             window.removeEventListener("scroll", onDocumentScroll);
             window.removeEventListener("sunmelt:modal-scroll-unlocked", schedule);
             window.removeEventListener("resize", onViewportChange);
