@@ -114,7 +114,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             followSection = null;
             alignedScrollY = null;
         };
-        const scrollToSection = (section: HTMLElement) => {
+        const scrollToSection = (section: HTMLElement, duration = mobile.matches ? 1100 : 1450) => {
             cancelNavigation();
             followSection = section;
             syncViewport();
@@ -124,7 +124,6 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 return;
             }
             const started = performance.now();
-            const duration = mobile.matches ? 1100 : 1450;
             const step = (now: number) => {
                 const progress = Math.min(1, (now - started) / duration);
                 // Read the live section position to account for responsive layout changes.
@@ -241,7 +240,10 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             heldStop = index;
             gestureConsumed = true;
             gestureDistance = 0;
-            alignSection(stops[index]);
+            const remaining = sectionDestination(stops[index]) - window.scrollY;
+            if (remaining > frame.clientHeight * 0.15) {
+                scrollToSection(stops[index], Math.min(600, 220 + remaining * 0.4));
+            } else alignSection(stops[index]);
         };
         const crossedStop = (from: number, to: number) =>
             stops.findIndex(stop => {
@@ -291,6 +293,11 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (now - lastWheelTime > 180) resetGesture();
             lastWheelTime = now;
             const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
+            if (!navigationFrame && !gestureConsumed && window.scrollY >= sectionDestination(storiesSlot) - 1) {
+                leaveStops();
+                cancelNavigation();
+                return;
+            }
             if (event.cancelable && handleDelta(event.deltaY * unit)) event.preventDefault();
         };
         const onTouchStart = (event: TouchEvent) => {
@@ -299,7 +306,13 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             touchAxis = null;
             touchVelocity = 0;
             if (event.touches.length !== 1 || ignoreGesture(event.target) || slide || locked) return;
-            if (window.scrollY >= sectionDestination(storiesSlot) - 1 && heldStop < 0) return;
+            // A fresh swipe at Stories belongs to the document, including swipes
+            // beginning on its horizontal rail. Section tops can be fractional.
+            if (!navigationFrame && window.scrollY >= sectionDestination(storiesSlot) - 1) {
+                leaveStops();
+                cancelNavigation();
+                return;
+            }
             touchPoint = event.touches[0];
             touchTime = event.timeStamp;
             resetGesture();
@@ -647,9 +660,9 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 <div data-stories-slot>
                     <div data-stories-panel className={styles.storiesPanel}>
                         <StoriesSection className={styles.emptySection} />
-                        <Footer />
                     </div>
                 </div>
+                <Footer />
             </main>
             <ProductCarousel
                 onIntroPhase={setIntroPhase}
