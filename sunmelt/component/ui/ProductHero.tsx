@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import type { ReactNode } from "react";
 import ProductCarousel from "./ProductCarousel";
 import StoriesSection from "./StoriesSection";
@@ -8,7 +10,7 @@ import Footer from "../../layout/Footer";
 import ContactPanel from "../../layout/ContactPanel";
 import type { AboutSceneState, IntroPhase } from "./ProductCarousel";
 import AboutSection, { IngredientsSection } from "./AboutSection";
-import { aboutPhases, aboutScrollProgress, mobileAboutScrollProgress, crossedPinBoundary, mobileAboutCopyFade, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
+import { aboutPhases, mobileAboutScrollProgress, mobileAboutCopyFade, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
 import styles from "./ProductCarousel.module.css";
 
 /* Temporarily disabled for the white-background preview.
@@ -53,25 +55,15 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         if (!root || !frame) return;
         const about = root.querySelector<HTMLElement>("#about");
         const stories = root.querySelector<HTMLElement>("#section-four");
-        const ingredientsMarker = root.querySelector<HTMLElement>("[data-ingredients-stop]");
+        const aboutStart = root.querySelector<HTMLElement>("[data-about-start]");
         const storiesPanel = root.querySelector<HTMLElement>("[data-stories-panel]");
         const storiesSlot = root.querySelector<HTMLElement>("[data-stories-slot]");
-        if (!about || !stories || !storiesPanel || !storiesSlot || !ingredientsMarker) return;
+        if (!about || !stories || !storiesPanel || !storiesSlot || !aboutStart) return;
         const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
         const mobile = window.matchMedia("(max-width: 767px)");
         const state = aboutState.current;
         const html = document.documentElement;
         let scheduled = 0, navigationFrame = 0;
-        let pinTimer: ReturnType<typeof setTimeout> | undefined;
-        let pinLocked = false;
-        let pinScrollY = 0;
-        let lastPinnedSection: HTMLElement | null = null;
-        let pinPriorOverflow = "", pinPriorGutter = "";
-        let fingerDown = false;
-        let consumedTouch = false;
-        let lastScrollY = window.scrollY;
-        let verticalGesture = false;
-        let inputPending = false;
         let followSection: HTMLElement | null = null;
         let alignedScrollY: number | null = null;
         let pendingSection: HTMLElement | null = null;
@@ -79,14 +71,13 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         let locked = false, prepared = false, entered = false;
         let priorOverflow = "", priorGutter = "";
         let safetyTimer: ReturnType<typeof setTimeout> | undefined;
-        let touchX = 0, touchY = 0;
         const overlayVisible = () => html.hasAttribute("data-modal-scroll-lock") || Boolean(root.querySelector("dialog[open]"));
         let slide: Animation | null = null;
         let finishSlide: (() => void) | null = null;
         const top = () => window.scrollY + root.getBoundingClientRect().top;
-        const aboutTop = () => window.scrollY + about.getBoundingClientRect().top;
+        const aboutTop = () => window.scrollY + aboutStart.getBoundingClientRect().top;
         const visualTop = () => !mobile.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
-        const aboutRemaining = () => about.getBoundingClientRect().top - visualTop();
+        const aboutRemaining = () => aboutStart.getBoundingClientRect().top - visualTop();
         const sectionDestination = (section: HTMLElement) =>
             Math.max(0, Math.min(html.scrollHeight - html.clientHeight,
                 window.scrollY + section.getBoundingClientRect().top - visualTop()));
@@ -116,22 +107,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             alignedScrollY = window.scrollY;
             schedule();
         };
-        const releasePinLock = () => {
-            clearTimeout(pinTimer);
-            if (!pinLocked) return;
-            pinLocked = false;
-            html.style.overflowY = pinPriorOverflow;
-            html.style.scrollbarGutter = pinPriorGutter;
-            root.removeAttribute("data-section-pin");
-            state.pinned = undefined;
-            lastScrollY = window.scrollY;
-        };
-        const cancelSectionPin = () => {
-            releasePinLock();
-            inputPending = false;
-        };
         const cancelNavigation = () => {
-            cancelSectionPin();
             if (navigationFrame) cancelAnimationFrame(navigationFrame);
             navigationFrame = 0;
             followSection = null;
@@ -198,7 +174,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (pendingSection) {
                 const section = pendingSection;
                 pendingSection = null;
-                scrollToSection(section);
+                scrollToSection(section === about ? aboutStart : section);
             }
         };
         state.onPrepared = completePreparation;
@@ -227,11 +203,6 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 if (Math.abs(root.getBoundingClientRect().top) > 1) pinToHero();
                 return;
             }
-            if (state.pinned) {
-                // Do not derive progress from transient Safari scroll offsets.
-                publish(1);
-                return;
-            }
             const remaining = aboutRemaining();
             const raw = Math.abs(root.getBoundingClientRect().top - visualTop()) <= 2
                 ? 0 : remaining <= 1 ? 1 : Math.max(0, Math.min(1, 1 - remaining / scrollRange()));
@@ -243,94 +214,15 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             publish(motion.matches && raw > 0 ? 1 : mobileAboutScrollProgress(raw, mobile.matches));
         };
         const schedule = () => { if (!scheduled) scheduled = requestAnimationFrame(update); };
-        // Native scrolling owns the entire approach. Only stop at the actual
-        // entry boundaries of About and Ingredients; no attraction or tween.
-        const pinBoundaries = () => [about, ingredientsMarker]
-            .map(element => ({ element, y: sectionDestination(element) }))
-            .sort((a, b) => a.y - b.y);
-        const pinAtBoundary = (previous: number, current: number) => {
-            if (!inputPending || pinLocked || navigationFrame || slide || locked || overlayVisible()) return false;
-            // Pin only when entering About/Ingredients from above. Returning
-            // upward is the original continuous reverse animation.
-            if (current <= previous) return false;
-            if (lastPinnedSection && Math.abs(previous - sectionDestination(lastPinnedSection)) > 12)
-                lastPinnedSection = null;
-            const stops = pinBoundaries();
-            const excluded = lastPinnedSection ? sectionDestination(lastPinnedSection) : null;
-            const boundary = crossedPinBoundary(stops.map(stop => stop.y), previous, current, excluded);
-            if (boundary === null) return false;
-            const destination = stops.find(stop => stop.y === boundary)?.element;
-            if (!destination) return false;
-            lastPinnedSection = destination;
-            inputPending = false;
-            pinLocked = true;
-            consumedTouch = fingerDown;
-            pinScrollY = boundary;
-            state.pinned = { scrollY: boundary, ingredients: destination === ingredientsMarker };
-            pinPriorOverflow = html.style.overflowY;
-            pinPriorGutter = html.style.scrollbarGutter;
-            // Avoid changing the mobile viewport width at pin entry.
-            if (!mobile.matches) html.style.scrollbarGutter = "stable";
-            html.style.overflowY = "hidden";
-            root.setAttribute("data-section-pin", "true");
-            // Correct only the overshoot from the native scroll event, never
-            // move the page before it has actually reached the boundary.
-            window.scrollTo({ top: pinScrollY, behavior: "instant" });
-            if (scheduled) cancelAnimationFrame(scheduled);
-            update();
-            pinTimer = setTimeout(() => {
-                if (!pinLocked) return;
-                releasePinLock();
-                // Keep the exact position already reached. Do not perform
-                // another scrollTo as the browser restores its viewport.
-                inputPending = false;
-                schedule();
-            }, 400);
-            return true;
-        };
         const onWheel = (event: WheelEvent) => {
             if (overlayVisible()) return;
             if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
             if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
-            if (pinLocked || slide || locked) { if (event.cancelable) event.preventDefault(); return; }
+            if (slide || locked) { if (event.cancelable) event.preventDefault(); return; }
             cancelNavigation();
-            inputPending = true;
-            const dy = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1);
-            if (event.cancelable && dy > 0 && pinAtBoundary(window.scrollY, window.scrollY + dy))
-                event.preventDefault();
         };
         const onTouchStart = (event: TouchEvent) => {
-            if (overlayVisible()) return;
-            if (event.touches.length !== 1) return;
-            fingerDown = true;
-            consumedTouch = pinLocked;
-            verticalGesture = false;
-            touchX = event.touches[0].clientX;
-            touchY = event.touches[0].clientY;
-            // A new touch relinquishes the previous menu alignment immediately,
-            // including native gestures whose touchmove events Safari coalesces.
-            if (!pinLocked && !slide && !locked) cancelNavigation();
-        };
-        const onTouchMove = (event: TouchEvent) => {
-            if (overlayVisible()) return;
-            if (event.touches.length !== 1) return;
-            if ((event.target as Element | null)?.closest?.("[data-rotate-control], [data-rotating='true']")) return;
-            if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
-            const dy = touchY - event.touches[0].clientY;
-            const dx = event.touches[0].clientX - touchX;
-            if (pinLocked || consumedTouch || slide || locked) {
-                if (Math.abs(dy) >= Math.abs(dx) && event.cancelable) event.preventDefault();
-                return;
-            }
-            if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
-                if (!verticalGesture) cancelNavigation();
-                verticalGesture = true;
-                inputPending = true;
-            }
-        };
-        const onTouchEnd = (event: TouchEvent) => {
-            fingerDown = event.touches.length > 0;
-            if (!fingerDown) { verticalGesture = false; consumedTouch = false; }
+            if (event.touches.length === 1 && !overlayVisible() && !slide && !locked) cancelNavigation();
         };
 
         const scrollToHome = () => {
@@ -402,7 +294,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 state.returnToMango = false;
                 state.snapToProgress = true;
                 publish(returningToAbout ? 1 : 0);
-                if (returningToAbout) alignSection(about);
+                if (returningToAbout) alignSection(aboutStart);
                 else pinToHero();
             };
             if (!opening) placeDestination();
@@ -428,7 +320,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                     alignSection(stories);
                 } else {
                     placeDestination();
-                    if (returnTo === "about") followSection = about;
+                    if (returnTo === "about") followSection = aboutStart;
                 }
                 syncViewport();
                 // Clear the navigation override only after the real panel
@@ -477,7 +369,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (!section) return;
             event.preventDefault();
             const midpoint = visualTop() + (visual?.height || window.innerHeight) / 2;
-            if (section === stories && about.getBoundingClientRect().top > midpoint) {
+            if (section === stories && aboutStart.getBoundingClientRect().top > midpoint) {
                 directStoriesSlide(true);
                 return;
             }
@@ -486,23 +378,13 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 return;
             }
             pendingSection = null;
-            scrollToSection(section);
+            scrollToSection(section === about ? aboutStart : section);
         };
         // Only correct an explicit menu arrival if the user is still there.
         // VisualViewport scroll events include Safari rubber-band offsets;
         // they must not resize sections or trigger another document scroll.
         const onDocumentScroll = () => {
             if (overlayVisible()) return;
-            const y = window.scrollY;
-            if (pinLocked) {
-                // Reject residual native momentum during the 400 ms pin.
-                if (Math.abs(y - pinScrollY) > 1)
-                    window.scrollTo({ top: pinScrollY, behavior: "instant" });
-                return;
-            }
-            const previous = lastScrollY;
-            lastScrollY = y;
-            if (y - previous > .5 && pinAtBoundary(previous, y)) return;
             if (!navigationFrame && followSection && alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) > 4) {
                 followSection = null;
@@ -511,7 +393,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             schedule();
         };
         const onViewportChange = () => {
-            if (pinLocked || slide || overlayVisible()) return;
+            if (slide || overlayVisible()) return;
             const stillAtArrival = alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) <= 4;
             // Do not recalculate the section dimensions during out-of-bounds
@@ -530,9 +412,8 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (overlayVisible()) return;
             if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
                 && !(event.target as Element | null)?.closest?.("button, input, textarea, select, [contenteditable]")) {
-                if (pinLocked || slide || locked) { event.preventDefault(); return; }
+                if (slide || locked) { event.preventDefault(); return; }
                 cancelNavigation();
-                inputPending = true;
             }
         };
         const observer = new ResizeObserver(onViewportChange);
@@ -548,11 +429,19 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         visual?.addEventListener("scroll", schedule, { passive: true });
         window.addEventListener("keydown", onScrollKey);
         syncViewport();
+        gsap.registerPlugin(ScrollTrigger);
+        const pins = gsap.matchMedia();
+        pins.add("(prefers-reduced-motion: no-preference)", () => {
+            ScrollTrigger.create({
+                trigger: aboutStart,
+                pin: about,
+                start: "top top",
+                end: () => "+=" + frame.clientHeight * 0.45,
+                anticipatePin: 1,
+            });
+        });
         window.addEventListener("wheel", onWheel, { passive: false });
         window.addEventListener("touchstart", onTouchStart, { passive: true });
-        window.addEventListener("touchmove", onTouchMove, { passive: false });
-        window.addEventListener("touchend", onTouchEnd, { passive: true });
-        window.addEventListener("touchcancel", onTouchEnd, { passive: true });
         root.addEventListener("click", onAboutLink, true);
         motion.addEventListener("change", schedule);
         // The layout's early script clears reload anchors before hydration.
@@ -581,6 +470,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             cancelAnimationFrame(scheduled);
             cancelNavigation();
             observer.disconnect();
+            pins.revert();
             window.removeEventListener("scroll", onDocumentScroll);
             window.removeEventListener("sunmelt:modal-scroll-unlocked", schedule);
             window.removeEventListener("resize", onViewportChange);
@@ -589,9 +479,6 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             window.removeEventListener("keydown", onScrollKey);
             window.removeEventListener("wheel", onWheel);
             window.removeEventListener("touchstart", onTouchStart);
-            window.removeEventListener("touchmove", onTouchMove);
-            window.removeEventListener("touchend", onTouchEnd);
-            window.removeEventListener("touchcancel", onTouchEnd);
             root.removeEventListener("click", onAboutLink, true);
             motion.removeEventListener("change", schedule);
         };
@@ -618,9 +505,11 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                     </div>
                     */}
                 </div>
+                <div data-about-start aria-hidden="true" />
                 <AboutSection tileRef={tileRef} interactive={aboutInteractive} />
                 <div data-ingredients-stop aria-hidden="true" style={{ height: 0 }} />
                 <IngredientsSection tileRef={ingredientsRef} interactive={aboutInteractive} />
+                <div className={styles.ingredientsHold} aria-hidden="true" />
                 <div data-stories-slot>
                     <div data-stories-panel className={styles.storiesPanel}>
                         <StoriesSection className={styles.emptySection} />

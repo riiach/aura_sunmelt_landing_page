@@ -163,8 +163,6 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     let landingSpin = 0;
     const mobileLanding = window.matchMedia("(max-width: 767px)");
     let lastContentFade = -1, lastIngredientsProgress = -1;
-    let renderedPin = null;
-    let deferredPinResize = false;
     let measuredWidth = 0, measuredHeight = 0, measuredPixelRatio = 0;
     const fadeMaterials = new Map();
     const setCanOpacity = (can, opacity) => {
@@ -316,35 +314,6 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const render = (_time, deltaMs) => {
         if (disposed || document.documentElement.hasAttribute("data-modal-scroll-lock")) return;
         const state = aboutState?.current;
-        const pin = state?.pinned;
-        if (pin) {
-            // Safari can deliver scroll/visualViewport events while native
-            // momentum is being stopped. Do not render those intermediate poses.
-            if (!ready || !introComplete || renderedPin === pin ||
-                Math.abs(window.scrollY - pin.scrollY) > 1.5) return;
-            displayAboutProgress = 1;
-            landingSpin = 1;
-            updateFlavorLabels(0);
-            syncRotateControl();
-            const ingredients = pin.ingredients ? 1 : 0;
-            updateAboutLayout(1, ingredients, false);
-            lastAboutProgress = 1;
-            lastIngredientsProgress = ingredients;
-            lastContentFade = 1;
-            trackElement?.style.setProperty("--about-content-fade", "1");
-            if (mobileLanding.matches) trackElement?.style.setProperty("--about-copy-fade", "1");
-            renderScene(true);
-            renderedPin = pin;
-            dirty = false;
-            return;
-        }
-        if (renderedPin || deferredPinResize) {
-            renderedPin = null;
-            const needsResize = deferredPinResize;
-            deferredPinResize = false;
-            if (needsResize) resize();
-            invalidate();
-        }
         // Leaving Home consumes the initial tutorial even without a long press.
         // Ordinary drag/snap interruptions still allow it during the first visit.
         if (state?.preparing || state?.progress > 0) {
@@ -629,12 +598,6 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         const width = stage.clientWidth;
         const height = stage.clientHeight;
         if (!width || !height || disposed || document.documentElement.hasAttribute("data-modal-scroll-lock")) return;
-        // setPixelRatio/setSize can clear the WebGL backing buffer even if
-        // the browser delivers a resize with the same dimensions.
-        if (aboutState?.current?.pinned) {
-            deferredPinResize = true;
-            return;
-        }
         // Use Retina detail without allowing large canvases to overwhelm the GPU.
         // Budget the full extended landing buffer, not just the visible hero.
         const compact = width < 1024;
@@ -967,7 +930,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     observer.observe(stage);
     const onAboutScroll = () => {
         if (!document.documentElement.hasAttribute("data-modal-scroll-lock") &&
-            !aboutState?.current?.pinned && aboutProgress() > 0) invalidate();
+            aboutProgress() > 0) invalidate();
     };
     // Text wrapping, font loading and viewport changes can resize the ice
     // independently of the hero canvas. Keep its live landing target in sync.
