@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { lockPageScroll } from "../component/ui/lockPageScroll";
 import type { FormEvent } from "react";
-import Image from "next/image";
-import auraLogo from "../public/aura_logo.png";
+import VerdeLogo from "./VerdeLogo";
 import footer from "./Footer.module.css";
 import styles from "./ContactPanel.module.css";
 
@@ -102,10 +101,8 @@ const ContactPanel = ({ open, onClose }: ContactPanelProps) => {
             onCancel={event => { event.preventDefault(); onClose(); }}>
             <div className={styles.page}>
                 <div className={styles.top}>
-                    <div className={footer.brand} aria-label="Aura x Sunmelt">
-                        <span className={footer.logoCrop}><Image src={auraLogo} alt="" className={footer.logo} /></span>
-                        <span className={footer.cross} aria-hidden="true">×</span>
-                        <span className={footer.wordmark}>sunmelt</span>
+                    <div className={footer.brand} aria-label="VERDE">
+                        <VerdeLogo />
                     </div>
                     <button type="button" onClick={onClose} className={styles.close} aria-label="Close contact">
                         <span>Close</span>
@@ -117,7 +114,7 @@ const ContactPanel = ({ open, onClose }: ContactPanelProps) => {
                 <div className={styles.content}>
                     <div className={styles.intro}>
                         <h2 ref={titleRef} tabIndex={-1} id="contact-title">Get in touch.</h2>
-                        <p>Have a question about Sunmelt, or interested in working with us? We’d love to hear from you.</p>
+                        <p>Have a question about VERDE, or interested in working with us? We’d love to hear from you.</p>
                     </div>
                     <form className={styles.form} onSubmit={submit}>
                         <div className={styles.fields}>
@@ -143,7 +140,7 @@ const ContactPanel = ({ open, onClose }: ContactPanelProps) => {
                         <p className={styles.status} role="status" aria-live="polite">{status}</p>
                     </form>
                 </div>
-                <div className={styles.bottom}>© 2026 Sunmelt. All rights reserved.</div>
+                <div className={styles.bottom}>© 2026 VERDE. All rights reserved.</div>
             </div>
         </dialog>
     );

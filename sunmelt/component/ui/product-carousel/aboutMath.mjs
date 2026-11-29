@@ -80,9 +80,42 @@ export const reverseLandingTargetY = (centerY, sectionTop, viewportTop, reversin
 
 // Phones use one continuous native gesture, including the initial centering.
 // No scroll lock or independent rotation timer competes with touch momentum.
-export const mobileAboutScrollProgress = raw => {
+export const mobileAboutScrollProgress = (raw, mobile = true) => {
     const p = clamp(raw);
-    if (p <= .24) return MANGO_READY * p / .24;
-    if (p <= .43) return MANGO_READY + (.68 - MANGO_READY) * (p - .24) / .19;
-    return .68 + .32 * (p - .43) / .57;
+    const center = mobile ? .24 : .32;
+    const fade = mobile ? .43 : .54;
+    if (p <= center) return MANGO_READY * p / center;
+    if (p <= fade) return MANGO_READY + (.68 - MANGO_READY) * (p - center) / (fade - center);
+    return .68 + .32 * (p - fade) / (1 - fade);
 };
+
+// A boundary is eligible only once native scrolling reaches or crosses it.
+ // No threshold, anticipation or nearest-section attraction.
+/** @param {number[]} stops
+ * @param {number} previous
+ * @param {number} current
+ * @param {number | null} [excluded]
+ * @returns {number | null}
+ */
+export const crossedPinBoundary = (stops, previous, current, excluded = null) => {
+    if (current === previous) return null;
+    const candidates = stops.filter(stop => {
+        if (excluded !== null && Math.abs(stop - excluded) < 1) return false;
+        return current > previous ? previous < stop && current >= stop : previous > stop && current <= stop;
+    });
+    if (!candidates.length) return null;
+    return current > previous ? Math.min(...candidates) : Math.max(...candidates);
+};
+
+// Mobile: spread the full landing turn evenly over its scroll interval,
+// with short ramps at both ends instead of a second cubic acceleration.
+export const mobileLandingTurn = progress => {
+    const p = clamp((progress - .68) / .32);
+    const ramp = .12;
+    if (p < ramp) return p * p / (2 * ramp * (1 - ramp));
+    if (p > 1 - ramp) return 1 - (1 - p) ** 2 / (2 * ramp * (1 - ramp));
+    return (p - ramp / 2) / (1 - ramp);
+};
+// The copy must not appear underneath the departing can. Reveal it near
+// the end of the landing while retaining the glass artwork's original fade.
+export const mobileAboutCopyFade = progress => ease(progress, .89, .99);

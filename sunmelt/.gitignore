@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Generated web textures (original artwork is tracked in assets/verde).
+/public/textures/verde/

@@ -375,3 +375,43 @@
     .scatteredCube { opacity: .48; }
     .scatteredIce { mask-image: linear-gradient(to bottom, transparent 10%, #000 45%); }
 }
+
+@media (max-width: 767px) {
+    .section {
+        min-height: var(--about-scroll-height, 100svh);
+    }
+    /* The pinned third section must cover even the expanded mobile viewport.
+       Use a stable large viewport height, not a changing 100dvh, so its
+       following Stories boundary is identical with browser bars open/closed. */
+    .ingredientsSection { min-height: max(var(--about-scroll-height, 100svh), 100lvh); }
+    .ingredientsFrost { height: 100%; min-height: 0; }
+    .tile {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+    .glow { filter: blur(16px); }
+}
+
+/* Phone-only white feathering across the About → Ingredients boundary.
+   Fade the glass and glow, not the shared WebGL can or the heading. */
+@media (max-width: 767px) {
+    .section::after {
+        content: "";
+        position: absolute;
+        z-index: 2;
+        inset-inline: 0;
+        bottom: 0;
+        height: clamp(64px, 22vw, 120px);
+        background: linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,.38) 35%, rgba(255,255,255,.85) 76%, #fff 100%);
+        pointer-events: none;
+    }
+    .ingredientsFrost {
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0%, transparent 5%, rgba(0,0,0,.18) 13%, rgba(0,0,0,.68) 25%, #000 40%, #000 100%);
+        mask-image: linear-gradient(to bottom, transparent 0%, transparent 5%, rgba(0,0,0,.18) 13%, rgba(0,0,0,.68) 25%, #000 40%, #000 100%);
+    }
+}
+
+@media (max-width: 767px) {
+    /* Separate text timing from the glass artwork without changing geometry. */
+    .section .copy { opacity: var(--about-copy-fade, 0); }
+}

@@ -3,7 +3,7 @@ import { gsap } from "gsap";
 import { createCanAssets, flavors, frontRotation } from "./createCan";
 import { wrap, mod, getLayout, getSnap, rightTilt, isSelected, introPoseAt, introSpreadAt } from "./carouselMath.mjs";
 import { createStudio, createContactShadows } from "./studio";
-import { aboutPhases, nearestFlavorPosition, preparationDuration, preparationProgress, MANGO_READY, advanceAboutProgress, ingredientsScrollProgress, ingredientsRotationProgress, advanceMobileLandingSpin, reverseLandingTargetY } from "./aboutMath.mjs";
+import { aboutPhases, nearestFlavorPosition, preparationDuration, preparationProgress, MANGO_READY, advanceAboutProgress, ingredientsScrollProgress, ingredientsRotationProgress, advanceMobileLandingSpin, reverseLandingTargetY, mobileLandingTurn, mobileAboutCopyFade } from "./aboutMath.mjs";
 
 // Keep the hint dismissed for this document, even if the scene is remounted.
 // A reload creates a new document and starts with a fresh hint.
@@ -157,11 +157,13 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const parallax = new THREE.Vector2();
     const mangoIndex = flavors.findIndex(flavor => flavor.name.toLowerCase().startsWith("mango"));
     let aboutOrigin = null, aboutTarget = null, lastAboutProgress = -1;
+    const aboutSpinOrigin = new WeakMap();
     let prepTime = 0, prepDuration = null;
     let displayAboutProgress = 0;
     let landingSpin = 0;
     const mobileLanding = window.matchMedia("(max-width: 767px)");
     let lastContentFade = -1, lastIngredientsProgress = -1;
+    let measuredWidth = 0, measuredHeight = 0, measuredPixelRatio = 0;
     const fadeMaterials = new Map();
     const setCanOpacity = (can, opacity) => {
         let entries = fadeMaterials.get(can);
@@ -200,10 +202,12 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const aboutProgress = () => Math.max(displayAboutProgress, aboutState?.current?.progress || 0);
     const ingredientsProgress = () => {
         const first = aboutState?.current?.target?.closest("section");
-        const next = aboutState?.current?.ingredientsTarget?.closest("section");
+        // Ingredients itself is sticky. Its in-flow marker is the real
+        // section boundary and does not change when the panel sticks.
+        const next = trackElement?.querySelector("[data-ingredients-stop]");
         if (!first || !next) return 0;
         const visual = window.visualViewport;
-        const viewportTop = visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
+        const viewportTop = !mobileLanding.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
         return ingredientsScrollProgress(first.getBoundingClientRect().top, next.getBoundingClientRect().top, viewportTop);
     };
     const reduced = () => motionPreference.matches;
@@ -214,7 +218,10 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         clearPendingHold();
         const id = heldPointer;
         const capture = heldCapture;
-        if (heldCan && performance.now() - holdStartedAt >= 1000) dismissRotateHint();
+        if (heldCan) {
+            gsap.killTweensOf(heldCan.userData.spin.rotation);
+            dismissRotateHint();
+        }
         heldCan = null;
         heldCapture = null;
         heldPointer = heldKey = null;
@@ -225,12 +232,13 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         invalidate();
     };
     const canBrowse = () => Boolean(ready && introComplete && inView && !disposed && !drag && !snapTween &&
+        !document.documentElement.hasAttribute("data-modal-scroll-lock") &&
         !aboutState?.current?.preparing && aboutProgress() === 0);
-    const canHoldRotate = () => Boolean(rotateControl && touchPreference.matches && canBrowse());
     const syncRotateControl = () => {
+        const browsing = canBrowse();
+        if (!browsing && heldCan) stopHeldRotation();
         if (!rotateControl) return;
-        const available = canHoldRotate();
-        if (!available && heldCan) stopHeldRotation();
+        const available = browsing && touchPreference.matches;
         const showHint = available && (!dismissedRotateHints.has(hintDocument) || heldCapture === rotateControl || heldKey !== null);
         if (showHint !== rotateAvailable) {
             rotateAvailable = showHint;
@@ -238,9 +246,9 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         }
         // Desktop uses hover to rotate, so it can start at the arrow tutorial
         // without waiting for a touch-only long press. Keep the same one-time sequence.
-        if (canBrowse() && !touchPreference.matches && !dismissedRotateHints.has(hintDocument)) dismissRotateHint();
+        if (browsing && !touchPreference.matches && !dismissedRotateHints.has(hintDocument)) dismissRotateHint();
         const phase = swipeHintPhases.get(hintDocument);
-        const showSwipe = canBrowse() && !heldCan && dismissedRotateHints.has(hintDocument);
+        const showSwipe = browsing && !heldCan && dismissedRotateHints.has(hintDocument);
         for (const [button, direction] of [[rightHint, "right"], [leftHint, "left"]]) {
             if (!button) continue;
             const show = showSwipe && phase === direction;
@@ -259,7 +267,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         hero?.style.setProperty("--swipe-y", `${(1 - rotateAnchor.y) * 50}%`);
     };
     const beginHeldRotation = () => {
-        if (!canHoldRotate() || heldCan) return false;
+        if (!canBrowse() || heldCan) return false;
         const center = cans[activeIndex]?.primary;
         if (!center) return false;
         lastMouse = null;
@@ -268,7 +276,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         heldCan = center;
         holdStartedAt = performance.now();
         stage.dataset.rotating = "true";
-        rotateControl.dataset.holding = "true";
+        rotateControl?.setAttribute("data-holding", "true");
         invalidate();
         return true;
     };
@@ -302,7 +310,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const onRotateVisibility = () => { if (document.hidden) stopHeldRotation(); };
     const onRotatePreference = () => { stopHeldRotation(); syncRotateControl(); };
     const render = (_time, deltaMs) => {
-        if (disposed) return;
+        if (disposed || document.documentElement.hasAttribute("data-modal-scroll-lock")) return;
         const state = aboutState?.current;
         // Leaving Home consumes the initial tutorial even without a long press.
         // Ordinary drag/snap interruptions still allow it during the first visit.
@@ -335,7 +343,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         if (state?.snapToProgress) state.snapToProgress = false;
         const progress = displayAboutProgress;
         const reversing = requestedProgress < progress;
-        const targetSpin = aboutPhases(progress).land;
+        const targetSpin = mobileLanding.matches ? mobileLandingTurn(progress) : aboutPhases(progress).land;
         const nextSpin = advanceMobileLandingSpin(landingSpin, targetSpin, dt, instantSpin);
         const spinChanged = nextSpin !== landingSpin;
         landingSpin = nextSpin;
@@ -345,6 +353,11 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         if (!state?.failed && contentFade !== lastContentFade) {
             trackElement?.style.setProperty("--about-content-fade", String(contentFade));
             lastContentFade = contentFade;
+        }
+        if (!state?.failed && mobileLanding.matches) {
+            const copyFade = String(mobileAboutCopyFade(progress));
+            if (trackElement?.style.getPropertyValue("--about-copy-fade") !== copyFade)
+                trackElement?.style.setProperty("--about-copy-fade", copyFade);
         }
         if (progress > 0 && mangoIndex >= 0) {
             updateFlavorLabels(0);
@@ -414,8 +427,10 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
                 const emphasis = selected ? intro.progress : 0;
                 const shadowReveal = introComplete || selected ? 1 :
                     introSpreadAt(wrap(index - track.position, count), intro.spread);
-                shadow.material.opacity = Math.max(0, (.60 - .12 * emphasis - tilt.position.y * 1.5) * shadowReveal * .43);
-                shadow.scale.setScalar((.82 + .33 * emphasis + tilt.position.y * 2) * Math.min(1, can.scale.x / .86));
+                // A higher can casts a wider, lighter shadow on the studio floor.
+                const lift = tilt.position.y;
+                shadow.material.opacity = (.24 - .05 * emphasis - .50 * lift) * shadowReveal;
+                shadow.scale.setScalar((.82 + .29 * emphasis + 1.4 * lift) * Math.min(1, can.scale.x / .86));
             }
         });
         syncRotateControl();
@@ -469,8 +484,10 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
             lastMouse = null;
             parallax.set(0, 0);
             cans.forEach(({primary, copy}) => {
-                returnToFront(primary, true);
-                returnToFront(copy, true);
+                for (const can of [primary, copy]) {
+                    gsap.killTweensOf(can.userData.spin.rotation);
+                    aboutSpinOrigin.set(can, wrap(can.userData.spin.rotation.y - frontRotation, Math.PI * 2));
+                }
             });
         }
         if (aboutState?.current?.returnToMango) {
@@ -489,6 +506,8 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         camera.updateMatrixWorld();
         const tile = aboutState?.current?.target?.getBoundingClientRect();
         const ingredientTile = aboutState?.current?.ingredientsTarget?.getBoundingClientRect();
+        // Position follows the real scroll fraction; ease only orientation,
+        // rather than applying easing twice to both the position and turn.
         const ingredientBlend = ingredientTile ? ingredientProgress : 0;
         const ingredientTurn = ingredientsRotationProgress(ingredientBlend);
         const rect = stage.getBoundingClientRect();
@@ -498,7 +517,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
             const mobileAbout = window.matchMedia("(max-width: 767px)").matches;
             const centerX = tile.left + tile.width * .5;
             const visual = window.visualViewport;
-            const viewportTop = visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
+            const viewportTop = !mobileLanding.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
             const aboutSection = aboutState?.current?.target?.closest("section");
             const centerY = reverseLandingTargetY(tile.top + tile.height * .5,
                 aboutSection?.getBoundingClientRect().top ?? viewportTop, viewportTop, reversing);
@@ -541,13 +560,14 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
                 setCanOpacity(can, opacity);
                 tilt.rotation.set(0, 0, isPrimary ? rightTilt * (1 - settle) * Math.max(0, 1-Math.abs(x)) : 0);
                 tilt.position.y = 0;
-                can.userData.spin.rotation.y = frontRotation;
+                can.userData.spin.rotation.y = frontRotation + (aboutSpinOrigin.get(can) || 0) * (1 - settle);
                 can.visible = Math.abs(x) < worldWidth / 2 + .9 && opacity > .005;
                 shadow.position.x = can.position.x;
                 shadow.position.z = can.position.z;
                 shadow.visible = can.visible && land < .99;
-                shadow.scale.setScalar(.82);
-                shadow.material.opacity = .26 * opacity * (1 - land);
+                const emphasis = isPrimary ? (1 - settle) * Math.max(0, 1 - Math.abs(x)) : 0;
+                shadow.scale.setScalar((.82 + .29 * emphasis) * Math.min(1, can.scale.x / .86));
+                shadow.material.opacity = (.24 - .05 * emphasis) * opacity * (1 - land);
                 if (mango && land > 0) {
                     // The destination is the real tile in the next section's
                     // current viewport position, not a fixed coordinate in the hero.
@@ -557,9 +577,8 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
                     can.scale.setScalar(lerp(heroPose({ y: -.11, scale: .86 }).scale, landingScale, land));
                     tilt.rotation.set(-.12 * land, 0, -.43 * land);
                     tilt.quaternion.slerp(ingredientFacing, ingredientTurn);
-                    // The original label's ingredients panel is centered at U ≈ .865.
-                    // Continue the existing rotation toward that panel, then stop.
-                    const labelAngle = lerp(.15, Math.PI * 2 * (.865 - .5), ingredientTurn);
+                    // The new wrap's complete back panel is opposite its front.
+                    const labelAngle = lerp(.15, Math.PI, ingredientTurn);
                     // Rate-limit the first full turn on phones, without slowing the
                     // subsequent ingredients-label alignment or translation.
                     can.userData.spin.rotation.y = frontRotation - (Math.PI * 2 + .15) * landingSpin - (labelAngle - .15) * land;
@@ -579,7 +598,23 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const resize = () => {
         const width = stage.clientWidth;
         const height = stage.clientHeight;
-        if (!width || !height || disposed) return;
+        if (!width || !height || disposed || document.documentElement.hasAttribute("data-modal-scroll-lock")) return;
+        // Use Retina detail without allowing large canvases to overwhelm the GPU.
+        // Budget the full extended landing buffer, not just the visible hero.
+        const compact = width < 1024;
+        const bufferHeight = width < 768
+            ? Math.ceil(Math.min(height + 180, Math.max(height, window.screen.height)))
+            : Math.max(height, Math.ceil(window.innerHeight));
+        const pixelBudget = compact ? 3500000 : 6500000;
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, compact ? 2.5 : 2.5,
+            Math.sqrt(pixelBudget / Math.max(1, width * bufferHeight)));
+        if (width === measuredWidth && height === measuredHeight && pixelRatio === measuredPixelRatio) {
+            invalidate();
+            return;
+        }
+        measuredWidth = width;
+        measuredHeight = height;
+        measuredPixelRatio = pixelRatio;
 
         worldWidth = getLayout(width);
         const aspect = width / height;
@@ -591,7 +626,11 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         camera.updateProjectionMatrix();
         spacing = worldHeight * aspect / worldWidth;
         pixelsPerUnit = width / worldWidth;
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, width < 768 ? 1.0 : 1.75));
+        if (renderer.getPixelRatio() !== pixelRatio) {
+            renderer.setPixelRatio(pixelRatio);
+            // Force sizeCanvas to restore the intended extended buffer.
+            canvasWidth = canvasHeight = 0;
+        }
         sizeCanvas(width, width < 768 ? Math.ceil(Math.min(height + 180, Math.max(height, window.screen.height))) : height);
         if (introComplete && aboutProgress() > 0) invalidate();
         else updateLayout();
@@ -696,41 +735,24 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const onRightHint = () => onSwipeHint("right");
     const onLeftHint = () => onSwipeHint("left");
 
-    const hitsCenterCan = (event) => {
-        const center = cans[activeIndex]?.primary;
-        if (!center) return false;
-        const rect = stage.getBoundingClientRect();
-        if (!rect.width || !rect.height) return false;
-        pointer.set((event.clientX - rect.left) / rect.width * 2 - 1,
-            1 - (event.clientY - rect.top) / rect.height * 2);
-        scene.updateMatrixWorld(true);
-        camera.updateMatrixWorld();
-        raycaster.setFromCamera(pointer, camera);
-        return raycaster.intersectObject(center, true).length > 0;
-    };
-
     const onPointerDown = (event) => {
         if (!ready || !introComplete || aboutState?.current?.preparing || drag || aboutProgress() >= .985 || !event.isPrimary || event.button !== 0) return;
         if (heldCan) return;
-        const directHold = event.pointerType !== "mouse" && canHoldRotate() && hitsCenterCan(event);
+        const canStartHold = canBrowse();
         stopHeldRotation();
         cancelSnap();
-        stopSpin(true);
-        // Keep the angle for a new hold. Reset only when a carousel drag begins.
-        if (!directHold && aboutProgress() === 0) cans.forEach(({ primary, copy }) => {
-            returnToFront(primary, true);
-            returnToFront(copy, true);
-        });
+        stopSpin(event.pointerType === "mouse");
+        // A tap or vertical gesture must not reset the released rotation.
         drag = {
             id: event.pointerId, x: event.clientX, y: event.clientY,
             origin: track.position, lastPosition: track.position,
             lastTime: performance.now(), velocity: 0, moved: false,
             axis: null, scrollY: event.clientY, aboutOnly: aboutProgress() > 0,
-            directHold,
+            canStartHold,
         };
         stage.setPointerCapture(event.pointerId);
         stage.style.cursor = "grabbing";
-        if (directHold) {
+        if (canStartHold) {
             // Brief intent delay lets normal swipes win over a stationary press.
             const candidate = drag;
             pendingHold = window.setTimeout(() => {
@@ -743,7 +765,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
                 } else {
                     drag = candidate;
                 }
-            }, 160);
+            }, 280);
         }
     };
 
@@ -770,9 +792,9 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
             if (Math.max(Math.abs(dx), Math.abs(dy)) < 5) return;
             clearPendingHold();
             drag.axis = drag.aboutOnly || Math.abs(dy) > Math.abs(dx) ? "vertical" : "horizontal";
-            if (drag.directHold && drag.axis === "horizontal") cans.forEach(({ primary, copy }) => {
-                returnToFront(primary, true);
-                returnToFront(copy, true);
+            if (drag.axis === "horizontal") cans.forEach(({ primary, copy }) => {
+                returnToFront(primary);
+                returnToFront(copy);
             });
         }
         if (drag.axis === "vertical") {
@@ -809,7 +831,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         drag = null;
         if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
         stage.style.cursor = "grab";
-        if (aboutState?.current?.preparing || aboutProgress() > 0 || previous.axis === "vertical" || (previous.directHold && !previous.axis)) return;
+        if (aboutState?.current?.preparing || aboutProgress() > 0 || previous.axis === "vertical" || (previous.canStartHold && !previous.axis)) return;
         const velocity = performance.now() - previous.lastTime > 100 ? 0 : previous.velocity;
         if (event.pointerType !== "mouse" || canceled) lastMouse = null;
         const target = previous.moved
@@ -895,7 +917,8 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const observer = new ResizeObserver(resize);
     observer.observe(stage);
     const onAboutScroll = () => {
-        if (aboutProgress() > 0) invalidate();
+        if (!document.documentElement.hasAttribute("data-modal-scroll-lock") &&
+            aboutProgress() > 0) invalidate();
     };
     // Text wrapping, font loading and viewport changes can resize the ice
     // independently of the hero canvas. Keep its live landing target in sync.
@@ -907,6 +930,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     // Short mobile viewports may scroll past the initial About landing point.
     // Re-project the can onto its real ice grid as the document continues moving.
     window.addEventListener("scroll", onAboutScroll, { passive: true });
+    window.addEventListener("sunmelt:modal-scroll-unlocked", resize);
     window.visualViewport?.addEventListener("resize", onAboutScroll, { passive: true });
     window.visualViewport?.addEventListener("scroll", onAboutScroll, { passive: true });
     const visibility = new IntersectionObserver(entries => {
@@ -1009,6 +1033,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         observer.disconnect();
         aboutArtworkObserver.disconnect();
         window.removeEventListener("scroll", onAboutScroll);
+        window.removeEventListener("sunmelt:modal-scroll-unlocked", resize);
         window.visualViewport?.removeEventListener("resize", onAboutScroll);
         window.visualViewport?.removeEventListener("scroll", onAboutScroll);
         if (hero) hero.style.overflow = originalOverflow;

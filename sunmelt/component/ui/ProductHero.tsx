@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import type { ReactNode } from "react";
 import ProductCarousel from "./ProductCarousel";
 import StoriesSection from "./StoriesSection";
@@ -8,7 +10,7 @@ import Footer from "../../layout/Footer";
 import ContactPanel from "../../layout/ContactPanel";
 import type { AboutSceneState, IntroPhase } from "./ProductCarousel";
 import AboutSection, { IngredientsSection } from "./AboutSection";
-import { aboutPhases, aboutScrollProgress, mobileAboutScrollProgress, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
+import { aboutPhases, mobileAboutScrollProgress, mobileAboutCopyFade, aboutNavigationEase, aboutViewportMetrics, MANGO_READY } from "./product-carousel/aboutMath.mjs";
 import styles from "./ProductCarousel.module.css";
 
 /* Temporarily disabled for the white-background preview.
@@ -53,14 +55,18 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         if (!root || !frame) return;
         const about = root.querySelector<HTMLElement>("#about");
         const stories = root.querySelector<HTMLElement>("#section-four");
+        const aboutStart = root.querySelector<HTMLElement>("[data-about-start]");
+        const ingredientsStart = root.querySelector<HTMLElement>("[data-ingredients-stop]");
         const storiesPanel = root.querySelector<HTMLElement>("[data-stories-panel]");
         const storiesSlot = root.querySelector<HTMLElement>("[data-stories-slot]");
-        if (!about || !stories || !storiesPanel || !storiesSlot) return;
+        if (!about || !stories || !storiesPanel || !storiesSlot || !aboutStart || !ingredientsStart) return;
         const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
         const mobile = window.matchMedia("(max-width: 767px)");
         const state = aboutState.current;
         const html = document.documentElement;
         let scheduled = 0, navigationFrame = 0;
+        let sectionStep: ((time: number, deltaMs: number) => void) | null = null;
+        const navigating = () => Boolean(navigationFrame || sectionStep);
         let followSection: HTMLElement | null = null;
         let alignedScrollY: number | null = null;
         let pendingSection: HTMLElement | null = null;
@@ -68,14 +74,13 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         let locked = false, prepared = false, entered = false;
         let priorOverflow = "", priorGutter = "";
         let safetyTimer: ReturnType<typeof setTimeout> | undefined;
-        let touchX = 0, touchY = 0;
-        const overlayVisible = () => Boolean(root.querySelector("dialog[open]"));
+        const overlayVisible = () => html.hasAttribute("data-modal-scroll-lock") || Boolean(root.querySelector("dialog[open]"));
         let slide: Animation | null = null;
         let finishSlide: (() => void) | null = null;
         const top = () => window.scrollY + root.getBoundingClientRect().top;
-        const aboutTop = () => window.scrollY + about.getBoundingClientRect().top;
-        const visualTop = () => visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
-        const aboutRemaining = () => about.getBoundingClientRect().top - visualTop();
+        const aboutTop = () => window.scrollY + aboutStart.getBoundingClientRect().top;
+        const visualTop = () => !mobile.matches && visual && Math.abs(visual.scale - 1) < .01 ? visual.offsetTop : 0;
+        const aboutRemaining = () => aboutStart.getBoundingClientRect().top - visualTop();
         const sectionDestination = (section: HTMLElement) =>
             Math.max(0, Math.min(html.scrollHeight - html.clientHeight,
                 window.scrollY + section.getBoundingClientRect().top - visualTop()));
@@ -106,12 +111,14 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             schedule();
         };
         const cancelNavigation = () => {
+            if (sectionStep) gsap.ticker.remove(sectionStep);
+            sectionStep = null;
             if (navigationFrame) cancelAnimationFrame(navigationFrame);
             navigationFrame = 0;
             followSection = null;
             alignedScrollY = null;
         };
-        const scrollToSection = (section: HTMLElement) => {
+        const scrollToSection = (section: HTMLElement, duration = mobile.matches ? 1100 : 1450) => {
             cancelNavigation();
             followSection = section;
             syncViewport();
@@ -120,24 +127,26 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 alignSection(section);
                 return;
             }
-            const started = performance.now();
-            const duration = mobile.matches ? 1100 : 1450;
-            const step = (now: number) => {
-                const progress = Math.min(1, (now - started) / duration);
-                // Read the live section position to account for responsive layout changes.
+            let elapsed = 0;
+            sectionStep = (_time, deltaMs) => {
+                // After a slow WebGL frame, continue from the last painted pose.
+                elapsed += Math.min(deltaMs, 32);
+                const progress = Math.min(1, elapsed / duration);
                 const target = sectionDestination(section);
                 window.scrollTo({
                     top: from + (target - from) * aboutNavigationEase(progress),
                     behavior: "instant",
                 });
-                schedule();
-                if (progress < 1) navigationFrame = requestAnimationFrame(step);
-                else {
-                    navigationFrame = 0;
+                if (scheduled) cancelAnimationFrame(scheduled);
+                update();
+                if (progress === 1 && sectionStep) {
+                    gsap.ticker.remove(sectionStep);
+                    sectionStep = null;
                     alignSection(section);
                 }
             };
-            navigationFrame = requestAnimationFrame(step);
+            // Publish the section position before the carousel renders on this tick.
+            gsap.ticker.add(sectionStep, false, true);
         };
         const unlock = () => {
             clearTimeout(safetyTimer);
@@ -154,7 +163,10 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             state.ingredientsTarget = ingredientsRef.current;
             root.style.setProperty("--about-land", String(phases.land));
             // Keep About readable even when WebGL cannot render the transition.
-            if (state.failed) root.style.setProperty("--about-content-fade", String(phases.reveal));
+            if (state.failed) {
+                root.style.setProperty("--about-content-fade", String(phases.reveal));
+                root.style.setProperty("--about-copy-fade", String(mobileAboutCopyFade(progress)));
+            }
             const interactive = progress >= .985;
             root.dataset.aboutActive = String(interactive);
             setAboutInteractive(interactive);
@@ -169,7 +181,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (pendingSection) {
                 const section = pendingSection;
                 pendingSection = null;
-                scrollToSection(section);
+                scrollToSection(section === about ? aboutStart : section);
             }
         };
         state.onPrepared = completePreparation;
@@ -199,66 +211,159 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 return;
             }
             const remaining = aboutRemaining();
-            const raw = remaining <= 1 ? 1 : Math.max(0, Math.min(1, 1 - remaining / scrollRange()));
-            if (mobile.matches) {
-                // The phone owns its scroll position. All animation phases
-                // follow that position in both directions.
-                prepared = raw > 0;
-                entered = prepared;
-                state.returnToMango = false;
-                publish(motion.matches && raw > 0 ? 1 : mobileAboutScrollProgress(raw));
-                return;
-            }
-            if (!prepared && raw > .001) {
-                beginPreparation();
-                if (locked) return;
-            }
-            if (!prepared) { publish(0); return; }
-            if (raw > .001) entered = true;
-            if (entered && raw <= .001) {
-                entered = false;
-                prepared = false;
-                state.returnToMango = true;
-                publish(0);
-                return;
-            }
-            publish(motion.matches && raw > .001 ? 1 : aboutScrollProgress(raw));
+            const raw = Math.abs(root.getBoundingClientRect().top - visualTop()) <= 2
+                ? 0 : remaining <= 1 ? 1 : Math.max(0, Math.min(1, 1 - remaining / scrollRange()));
+            // Native scrolling drives the animation until a section is reached.
+            const wasEntered = entered;
+            prepared = raw > 0;
+            entered = prepared;
+            state.returnToMango = !mobile.matches && wasEntered && !entered;
+            publish(motion.matches && raw > 0 ? 1 : mobileAboutScrollProgress(raw, mobile.matches));
         };
         const schedule = () => { if (!scheduled) scheduled = requestAnimationFrame(update); };
-        const onWheel = (event: WheelEvent) => {
-            if (overlayVisible()) return;
-            if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-            if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
-            if (slide || locked) { if (event.cancelable) event.preventDefault(); return; }
-            cancelNavigation();
-            if (!mobile.matches && !prepared && event.deltaY > 0 && !state.failed) {
-                event.preventDefault();
-                beginPreparation();
+        const stops = [aboutStart, ingredientsStart, storiesSlot];
+        let heldStop = -1;
+        let gestureConsumed = false;
+        let gestureDistance = 0;
+        let trackingScroll = false;
+        let lastWheelTime = -Infinity;
+        let touchPoint: Touch | undefined;
+        let touchAxis: "x" | "y" | null = null;
+        let touchTime = 0, touchVelocity = 0;
+        let glide: gsap.core.Tween | undefined;
+        const stopGlide = () => { glide?.kill(); glide = undefined; };
+        const resetGesture = () => {
+            gestureConsumed = false;
+            gestureDistance = 0;
+        };
+        const leaveStops = () => {
+            stopGlide();
+            heldStop = -1;
+            trackingScroll = false;
+            resetGesture();
+        };
+        const hold = (index: number) => {
+            stopGlide();
+            heldStop = index;
+            gestureConsumed = true;
+            gestureDistance = 0;
+            const remaining = sectionDestination(stops[index]) - window.scrollY;
+            if (remaining > 1) {
+                scrollToSection(stops[index], Math.min(600, 60 + remaining * 0.65));
+            } else alignSection(stops[index]);
+        };
+        const crossedStop = (from: number, to: number) =>
+            stops.findIndex(stop => {
+                const y = sectionDestination(stop);
+                return from < y && to >= y;
+            });
+        const handleDelta = (delta: number) => {
+            if (!delta) return false;
+            if (!trackingScroll && !navigating() && heldStop < 0 && delta > 0) {
+                // A menu link or restored scroll position may already be at a pin.
+                heldStop = stops.findIndex(stop => Math.abs(window.scrollY - sectionDestination(stop)) <= 1);
             }
+            trackingScroll = true;
+            if (heldStop >= 0) {
+                if (navigating()) gestureConsumed = true;
+                if (gestureConsumed) return true;
+                if (delta < 0 || heldStop === stops.length - 1) {
+                    leaveStops();
+                } else {
+                    gestureDistance += delta;
+                    if (gestureDistance >= 40) {
+                        heldStop++;
+                        gestureConsumed = true;
+                        gestureDistance = 0;
+                        scrollToSection(stops[heldStop]);
+                    }
+                    return true;
+                }
+            }
+            cancelNavigation();
+            const index = delta > 0 ? crossedStop(window.scrollY, window.scrollY + delta) : -1;
+            if (index >= 0) hold(index);
+            else {
+                if (window.scrollY >= sectionDestination(storiesSlot) && delta > 0) return false;
+                window.scrollBy({ top: delta, behavior: "instant" });
+            }
+            return true;
+        };
+        const ignoreGesture = (target: EventTarget | null) =>
+            overlayVisible() || (target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"], [data-rotate-control]');
+        const onWheel = (event: WheelEvent) => {
+            if (ignoreGesture(event.target) || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+            if (slide || locked) { if (event.cancelable) event.preventDefault(); return; }
+            // WheelEvent has no gesture-end flag. Each momentum event extends the quiet period.
+            stopGlide();
+            const now = event.timeStamp;
+            if (now - lastWheelTime > 180) resetGesture();
+            lastWheelTime = now;
+            const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
+            if (!navigating() && !gestureConsumed && window.scrollY >= sectionDestination(storiesSlot) - 1) {
+                leaveStops();
+                cancelNavigation();
+                return;
+            }
+            if (event.cancelable && handleDelta(event.deltaY * unit)) event.preventDefault();
         };
         const onTouchStart = (event: TouchEvent) => {
-            if (overlayVisible()) return;
-            if (event.touches.length !== 1) return;
-            touchX = event.touches[0].clientX;
-            touchY = event.touches[0].clientY;
-            // A new touch relinquishes the previous menu alignment immediately,
-            // including native gestures whose touchmove events Safari coalesces.
-            if (!slide && !locked) cancelNavigation();
+            stopGlide();
+            touchPoint = undefined;
+            touchAxis = null;
+            touchVelocity = 0;
+            if (event.touches.length !== 1 || ignoreGesture(event.target) || slide || locked) return;
+            // A fresh swipe at Stories belongs to the document, including swipes
+            // beginning on its horizontal rail. Section tops can be fractional.
+            if (!navigating() && window.scrollY >= sectionDestination(storiesSlot) - 1) {
+                leaveStops();
+                cancelNavigation();
+                return;
+            }
+            touchPoint = event.touches[0];
+            touchTime = event.timeStamp;
+            resetGesture();
+            if (heldStop < 0) cancelNavigation();
         };
         const onTouchMove = (event: TouchEvent) => {
-            if (overlayVisible()) return;
-            if (event.touches.length !== 1) return;
-            if ((event.target as Element | null)?.closest?.("[data-rotate-control], [data-rotating='true']")) return;
-            if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
-            const dy = touchY - event.touches[0].clientY;
-            const dx = event.touches[0].clientX - touchX;
-            if (slide || locked) { if (event.cancelable) event.preventDefault(); return; }
-            if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) cancelNavigation();
-            if (!mobile.matches && !prepared && !state.failed && dy > 8 && dy > Math.abs(dx)) {
+            if (event.touches.length !== 1 || ignoreGesture(event.target)) return;
+            if ((event.target as Element | null)?.closest?.('[data-rotating="true"]')) {
+                touchPoint = undefined;
                 if (event.cancelable) event.preventDefault();
-                beginPreparation();
+                return;
             }
+            if (!touchPoint) return;
+            const point = event.touches[0];
+            const delta = touchPoint.clientY - point.clientY;
+            const dx = touchPoint.clientX - point.clientX;
+            if (!touchAxis) {
+                if (Math.max(Math.abs(delta), Math.abs(dx)) < 2) return;
+                touchAxis = Math.abs(delta) >= Math.abs(dx) ? "y" : "x";
+            }
+            touchPoint = point;
+            if (touchAxis !== "y" || !event.cancelable) return;
+            touchVelocity = delta / Math.max(8, event.timeStamp - touchTime);
+            touchTime = event.timeStamp;
+            if (handleDelta(delta)) event.preventDefault();
         };
+        const onTouchEnd = (event: TouchEvent) => {
+            const coast = touchPoint && touchAxis === "y" && heldStop < 0 && !navigating() &&
+                event.type === "touchend" && event.timeStamp - touchTime < 90 && !motion.matches;
+            touchPoint = undefined;
+            if (!coast || Math.abs(touchVelocity) < 0.25) return;
+            const travel = { distance: 0 };
+            let applied = 0;
+            glide = gsap.to(travel, {
+                distance: Math.max(-frame.clientHeight, Math.min(frame.clientHeight, touchVelocity * 150)),
+                duration: 0.32, ease: "power2.out",
+                onUpdate: () => {
+                    const delta = travel.distance - applied;
+                    applied = travel.distance;
+                    handleDelta(delta);
+                },
+            });
+        };
+
         const scrollToHome = () => {
             cancelNavigation();
             pendingSection = null;
@@ -328,7 +433,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 state.returnToMango = false;
                 state.snapToProgress = true;
                 publish(returningToAbout ? 1 : 0);
-                if (returningToAbout) alignSection(about);
+                if (returningToAbout) alignSection(aboutStart);
                 else pinToHero();
             };
             if (!opening) placeDestination();
@@ -354,7 +459,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                     alignSection(stories);
                 } else {
                     placeDestination();
-                    if (returnTo === "about") followSection = about;
+                    if (returnTo === "about") followSection = aboutStart;
                 }
                 syncViewport();
                 // Clear the navigation override only after the real panel
@@ -377,6 +482,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             const target = event.target as Element | null;
             if (target?.closest?.("dialog")) return;
+            if (target?.closest?.('a[data-home-link], a[data-about-link], a[href="#home"], a[href="#section-four"], a[href="#contact"]')) leaveStops();
             if (target?.closest?.('a[href="#contact"]')) {
                 event.preventDefault();
                 finishSlide?.();
@@ -403,7 +509,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (!section) return;
             event.preventDefault();
             const midpoint = visualTop() + (visual?.height || window.innerHeight) / 2;
-            if (section === stories && about.getBoundingClientRect().top > midpoint) {
+            if (section === stories && aboutStart.getBoundingClientRect().top > midpoint) {
                 directStoriesSlide(true);
                 return;
             }
@@ -411,20 +517,15 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 directStoriesSlide(false, "about");
                 return;
             }
-            if (mobile.matches || prepared || state.failed) {
-                prepared = true;
-                pendingSection = null;
-                scrollToSection(section);
-                return;
-            }
-            pendingSection = section;
-            beginPreparation();
+            pendingSection = null;
+            scrollToSection(section === about ? aboutStart : section);
         };
         // Only correct an explicit menu arrival if the user is still there.
         // VisualViewport scroll events include Safari rubber-band offsets;
         // they must not resize sections or trigger another document scroll.
         const onDocumentScroll = () => {
-            if (!navigationFrame && followSection && alignedScrollY !== null &&
+            if (overlayVisible()) return;
+            if (!navigating() && followSection && alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) > 4) {
                 followSection = null;
                 alignedScrollY = null;
@@ -443,15 +544,22 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 return;
             }
             syncViewport();
-            if (!mobile.matches && followSection && !navigationFrame && !locked && stillAtArrival) {
+            if (followSection && !navigating() && !locked && stillAtArrival) {
                 alignSection(followSection);
             } else schedule();
+        };
+        const onPointerDown = (event: PointerEvent) => {
+            if (event.pointerType === "mouse" && event.clientX >= html.clientWidth) {
+                leaveStops();
+                cancelNavigation();
+            }
         };
         const onScrollKey = (event: KeyboardEvent) => {
             if (overlayVisible()) return;
             if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
                 && !(event.target as Element | null)?.closest?.("button, input, textarea, select, [contenteditable]")) {
-                if (slide) { event.preventDefault(); return; }
+                if (slide || locked) { event.preventDefault(); return; }
+                leaveStops();
                 cancelNavigation();
             }
         };
@@ -462,13 +570,29 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         const ingredients = root.querySelector<HTMLElement>("#ingredients");
         if (ingredients) observer.observe(ingredients);
         window.addEventListener("scroll", onDocumentScroll, { passive: true });
+        window.addEventListener("sunmelt:modal-scroll-unlocked", schedule);
         window.addEventListener("resize", onViewportChange, { passive: true });
         visual?.addEventListener("resize", onViewportChange, { passive: true });
         visual?.addEventListener("scroll", schedule, { passive: true });
+        window.addEventListener("pointerdown", onPointerDown);
         window.addEventListener("keydown", onScrollKey);
         syncViewport();
+        gsap.registerPlugin(ScrollTrigger);
+        const pins = gsap.matchMedia();
+        pins.add("(prefers-reduced-motion: no-preference) and (not (pointer: coarse))", () => {
+            ScrollTrigger.create({
+                trigger: aboutStart,
+                pin: about,
+                start: "top top",
+                end: () => "+=" + frame.clientHeight * 0.45,
+                anticipatePin: 1,
+            });
+        });
         window.addEventListener("wheel", onWheel, { passive: false });
         window.addEventListener("touchstart", onTouchStart, { passive: true });
+        root.dataset.gesturePins = "true";
+        window.addEventListener("touchend", onTouchEnd);
+        window.addEventListener("touchcancel", onTouchEnd);
         window.addEventListener("touchmove", onTouchMove, { passive: false });
         root.addEventListener("click", onAboutLink, true);
         motion.addEventListener("change", schedule);
@@ -498,13 +622,20 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             cancelAnimationFrame(scheduled);
             cancelNavigation();
             observer.disconnect();
+            pins.revert();
             window.removeEventListener("scroll", onDocumentScroll);
+            window.removeEventListener("sunmelt:modal-scroll-unlocked", schedule);
             window.removeEventListener("resize", onViewportChange);
             visual?.removeEventListener("resize", onViewportChange);
             visual?.removeEventListener("scroll", schedule);
+            window.removeEventListener("pointerdown", onPointerDown);
             window.removeEventListener("keydown", onScrollKey);
             window.removeEventListener("wheel", onWheel);
             window.removeEventListener("touchstart", onTouchStart);
+            stopGlide();
+            delete root.dataset.gesturePins;
+            window.removeEventListener("touchend", onTouchEnd);
+            window.removeEventListener("touchcancel", onTouchEnd);
             window.removeEventListener("touchmove", onTouchMove);
             root.removeEventListener("click", onAboutLink, true);
             motion.removeEventListener("change", schedule);
@@ -532,13 +663,20 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                     </div>
                     */}
                 </div>
-                <AboutSection tileRef={tileRef} interactive={aboutInteractive} />
+                <div data-about-start aria-hidden="true" />
+                <div className={styles.aboutPinTrack}>
+                    <AboutSection tileRef={tileRef} interactive={aboutInteractive} />
+                </div>
+                <div data-ingredients-stop aria-hidden="true" style={{ height: 0 }} />
                 <IngredientsSection tileRef={ingredientsRef} interactive={aboutInteractive} />
-                <div data-stories-slot>
-                    <div data-stories-panel className={styles.storiesPanel}>
-                        <StoriesSection className={styles.emptySection} />
-                        <Footer />
+                <div className={styles.ingredientsHold} aria-hidden="true" />
+                <div className={styles.storiesAndFooter}>
+                    <div data-stories-slot>
+                        <div data-stories-panel className={styles.storiesPanel}>
+                            <StoriesSection className={styles.emptySection} />
+                        </div>
                     </div>
+                    <Footer />
                 </div>
             </main>
             <ProductCarousel

@@ -132,3 +132,35 @@ test("mobile phases stay continuous and tied to native scroll in both directions
         assert.ok(b >= a && b - a < .03);
     }
 });
+
+test("pinning only triggers when native scroll reaches About or Ingredients", async () => {
+    const { crossedPinBoundary } = await import("./aboutMath.mjs");
+    const stops = [700, 1450];
+    assert.equal(crossedPinBoundary(stops, 600, 699), null);
+    assert.equal(crossedPinBoundary(stops, 699, 700), 700);
+    assert.equal(crossedPinBoundary(stops, 660, 715), 700);
+    assert.equal(crossedPinBoundary(stops, 700, 730), null);
+    assert.equal(crossedPinBoundary(stops, 800, 701), null);
+    assert.equal(crossedPinBoundary(stops, 800, 700), 700);
+    assert.equal(crossedPinBoundary(stops, 680, 715, 700), null);
+    assert.equal(crossedPinBoundary(stops, 600, 1500), 700);
+    assert.equal(crossedPinBoundary(stops, 1550, 650), 1450);
+    assert.equal(crossedPinBoundary(stops, 2100, 2200), null);
+    assert.equal(crossedPinBoundary(stops, 30, 0), null);
+});
+
+test("mobile landing turn is continuous and spread across the landing interval", async () => {
+    const { mobileLandingTurn, mobileAboutCopyFade } = await import("./aboutMath.mjs");
+    assert.equal(mobileLandingTurn(.68), 0);
+    assert.ok(Math.abs(mobileLandingTurn(.84) - .5) < 1e-9);
+    assert.ok(Math.abs(mobileLandingTurn(1) - 1) < 1e-9);
+    let previous = 0;
+    for (let i = 1; i <= 100; i++) {
+        const next = mobileLandingTurn(.68 + .32 * i / 100);
+        assert.ok(next >= previous && next - previous < .012);
+        previous = next;
+    }
+    assert.equal(mobileAboutCopyFade(.85), 0);
+    assert.ok(mobileAboutCopyFade(.94) > 0 && mobileAboutCopyFade(.94) < 1);
+    assert.equal(mobileAboutCopyFade(1), 1);
+});

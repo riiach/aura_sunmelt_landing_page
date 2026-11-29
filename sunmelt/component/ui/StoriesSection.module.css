@@ -33,8 +33,10 @@
     place-items: center;
     border: 0;
     background: transparent;
-    width: 36px;
+    width: 40px;
     height: 40px;
+    padding: 0;
+    aspect-ratio: 1;
     color: #251b19;
     border-radius: 50%;
     transition: background-color .18s ease;
@@ -52,8 +54,9 @@
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
-    /* GSAP settles the native scroll position after the gesture ends. */
-    scroll-snap-type: none;
+    /* Native snap is the fallback; GSAP owns the offset during an explicit drag. */
+    scroll-snap-type: x mandatory;
+    touch-action: pan-x pan-y pinch-zoom;
     scroll-behavior: auto;
     scroll-padding-inline: var(--story-inset);
     padding-inline: var(--story-inset);
@@ -64,6 +67,8 @@
     -webkit-tap-highlight-color: transparent;
 }
 .rail::-webkit-scrollbar { display: none; }
+.rail[data-gsap-scrolling="true"] { scroll-snap-type: none; }
+.rail .story { scroll-snap-align: start; }
 
 /* Thin track and rounded black thumb follow the actual horizontal scroll. */
 .indicator {
@@ -150,3 +155,14 @@
 @media (prefers-reduced-motion: reduce) {
     .arrow { transition: none; }
 }
+
+@media (hover: none) {
+    .arrow:not(:disabled):hover { background: transparent; }
+    .arrow:not(:disabled):active { background: #f3f3f3; }
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .rail, .rail .story { cursor: grab; }
+    .rail[data-dragging="true"], .rail[data-dragging="true"] .story { cursor: grabbing; }
+}
+.rail .story { -webkit-user-drag: none; }
