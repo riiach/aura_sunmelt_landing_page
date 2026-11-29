@@ -29,6 +29,18 @@
 @media (prefers-reduced-motion: no-preference) {
     .ingredientsHold { height: calc(var(--screen-height) * 0.45); }
 }
+/* A sticky panel stays in flow as the mobile browser toolbar changes height. */
+@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+    .aboutPinTrack > section {
+        position: sticky;
+        top: 0;
+    }
+    .aboutPinTrack::after {
+        content: "";
+        display: block;
+        height: calc(var(--screen-height) * 0.45);
+    }
+}
 .emptySection {
     /* Keep the fourth section in normal flow: it slides over the sticky
        ingredients composition and the shared 3D canvas, beneath the header. */
@@ -140,8 +152,12 @@
     height: var(--stage-height);
     cursor: grab;
     user-select: none;
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
     outline-offset: -4px;
+}
+/* Vertical movement in the pinned sequence is clamped before paint. */
+.aboutTrack[data-gesture-pins] :is(.frame, .hero, .aboutPinTrack, [id="ingredients"], .ingredientsHold) {
+    touch-action: pinch-zoom;
 }
 .hero[data-carousel-phase]:not([data-carousel-phase="active"]) .stage { cursor: default; }
 .rotateControl {

@@ -219,27 +219,32 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         let heldStop = -1;
         let gestureConsumed = false;
         let gestureDistance = 0;
-        let previousY = window.scrollY;
         let trackingScroll = false;
         let lastWheelTime = -Infinity;
         let touchPoint: Touch | undefined;
+        let touchAxis: "x" | "y" | null = null;
+        let touchTime = 0, touchVelocity = 0;
+        let glide: gsap.core.Tween | undefined;
+        const stopGlide = () => { glide?.kill(); glide = undefined; };
         const resetGesture = () => {
             gestureConsumed = false;
             gestureDistance = 0;
         };
         const leaveStops = () => {
+            stopGlide();
             heldStop = -1;
             trackingScroll = false;
             resetGesture();
         };
         const hold = (index: number) => {
+            stopGlide();
             heldStop = index;
             gestureConsumed = true;
             gestureDistance = 0;
             alignSection(stops[index]);
         };
         const crossedStop = (from: number, to: number) =>
-            stops.slice(0, 2).findIndex(stop => {
+            stops.findIndex(stop => {
                 const y = sectionDestination(stop);
                 return from < y && to >= y;
             });
@@ -255,21 +260,24 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 if (gestureConsumed) return true;
                 if (delta < 0 || heldStop === stops.length - 1) {
                     leaveStops();
-                    return false;
+                } else {
+                    gestureDistance += delta;
+                    if (gestureDistance >= 40) {
+                        heldStop++;
+                        gestureConsumed = true;
+                        gestureDistance = 0;
+                        scrollToSection(stops[heldStop]);
+                    }
+                    return true;
                 }
-                gestureDistance += delta;
-                if (gestureDistance >= 40) {
-                    heldStop++;
-                    gestureConsumed = true;
-                    gestureDistance = 0;
-                    scrollToSection(stops[heldStop]);
-                }
-                return true;
             }
             cancelNavigation();
             const index = delta > 0 ? crossedStop(window.scrollY, window.scrollY + delta) : -1;
-            if (index < 0) return false;
-            hold(index);
+            if (index >= 0) hold(index);
+            else {
+                if (window.scrollY >= sectionDestination(storiesSlot) && delta > 0) return false;
+                window.scrollBy({ top: delta, behavior: "instant" });
+            }
             return true;
         };
         const ignoreGesture = (target: EventTarget | null) =>
@@ -278,16 +286,22 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (ignoreGesture(event.target) || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
             if (slide || locked) { if (event.cancelable) event.preventDefault(); return; }
             // WheelEvent has no gesture-end flag. Each momentum event extends the quiet period.
-            const now = performance.now();
+            stopGlide();
+            const now = event.timeStamp;
             if (now - lastWheelTime > 180) resetGesture();
             lastWheelTime = now;
             const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
-            if (handleDelta(event.deltaY * unit) && event.cancelable) event.preventDefault();
+            if (event.cancelable && handleDelta(event.deltaY * unit)) event.preventDefault();
         };
         const onTouchStart = (event: TouchEvent) => {
+            stopGlide();
             touchPoint = undefined;
+            touchAxis = null;
+            touchVelocity = 0;
             if (event.touches.length !== 1 || ignoreGesture(event.target) || slide || locked) return;
+            if (window.scrollY >= sectionDestination(storiesSlot) - 1 && heldStop < 0) return;
             touchPoint = event.touches[0];
+            touchTime = event.timeStamp;
             resetGesture();
             if (heldStop < 0) cancelNavigation();
         };
@@ -296,9 +310,32 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             const point = event.touches[0];
             const delta = touchPoint.clientY - point.clientY;
             const dx = touchPoint.clientX - point.clientX;
+            if (!touchAxis) {
+                if (Math.max(Math.abs(delta), Math.abs(dx)) < 2) return;
+                touchAxis = Math.abs(delta) >= Math.abs(dx) ? "y" : "x";
+            }
             touchPoint = point;
-            if (Math.abs(delta) > Math.abs(dx) && handleDelta(delta) && event.cancelable)
-                event.preventDefault();
+            if (touchAxis !== "y" || !event.cancelable) return;
+            touchVelocity = delta / Math.max(8, event.timeStamp - touchTime);
+            touchTime = event.timeStamp;
+            if (handleDelta(delta)) event.preventDefault();
+        };
+        const onTouchEnd = (event: TouchEvent) => {
+            const coast = touchPoint && touchAxis === "y" && heldStop < 0 && !navigationFrame &&
+                event.type === "touchend" && event.timeStamp - touchTime < 90 && !motion.matches;
+            touchPoint = undefined;
+            if (!coast || Math.abs(touchVelocity) < 0.25) return;
+            const travel = { distance: 0 };
+            let applied = 0;
+            glide = gsap.to(travel, {
+                distance: Math.max(-frame.clientHeight, Math.min(frame.clientHeight, touchVelocity * 150)),
+                duration: 0.32, ease: "power2.out",
+                onUpdate: () => {
+                    const delta = travel.distance - applied;
+                    applied = travel.distance;
+                    handleDelta(delta);
+                },
+            });
         };
 
         const scrollToHome = () => {
@@ -461,18 +498,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         // VisualViewport scroll events include Safari rubber-band offsets;
         // they must not resize sections or trigger another document scroll.
         const onDocumentScroll = () => {
-            const from = previousY;
-            previousY = window.scrollY;
             if (overlayVisible()) return;
-            // A native touch fling may cross the stop after the finger has lifted.
-            if (trackingScroll && !navigationFrame && !slide && !locked) {
-                if (heldStop >= 0) {
-                    alignSection(stops[heldStop]);
-                } else {
-                    const index = crossedStop(from, previousY);
-                    if (index >= 0) hold(index);
-                }
-            }
             if (!navigationFrame && followSection && alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) > 4) {
                 followSection = null;
@@ -527,7 +553,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         syncViewport();
         gsap.registerPlugin(ScrollTrigger);
         const pins = gsap.matchMedia();
-        pins.add("(prefers-reduced-motion: no-preference)", () => {
+        pins.add("(prefers-reduced-motion: no-preference) and (not (pointer: coarse))", () => {
             ScrollTrigger.create({
                 trigger: aboutStart,
                 pin: about,
@@ -538,6 +564,9 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         });
         window.addEventListener("wheel", onWheel, { passive: false });
         window.addEventListener("touchstart", onTouchStart, { passive: true });
+        root.dataset.gesturePins = "true";
+        window.addEventListener("touchend", onTouchEnd);
+        window.addEventListener("touchcancel", onTouchEnd);
         window.addEventListener("touchmove", onTouchMove, { passive: false });
         root.addEventListener("click", onAboutLink, true);
         motion.addEventListener("change", schedule);
@@ -577,6 +606,10 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             window.removeEventListener("keydown", onScrollKey);
             window.removeEventListener("wheel", onWheel);
             window.removeEventListener("touchstart", onTouchStart);
+            stopGlide();
+            delete root.dataset.gesturePins;
+            window.removeEventListener("touchend", onTouchEnd);
+            window.removeEventListener("touchcancel", onTouchEnd);
             window.removeEventListener("touchmove", onTouchMove);
             root.removeEventListener("click", onAboutLink, true);
             motion.removeEventListener("change", schedule);
@@ -605,7 +638,9 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                     */}
                 </div>
                 <div data-about-start aria-hidden="true" />
-                <AboutSection tileRef={tileRef} interactive={aboutInteractive} />
+                <div className={styles.aboutPinTrack}>
+                    <AboutSection tileRef={tileRef} interactive={aboutInteractive} />
+                </div>
                 <div data-ingredients-stop aria-hidden="true" style={{ height: 0 }} />
                 <IngredientsSection tileRef={ingredientsRef} interactive={aboutInteractive} />
                 <div className={styles.ingredientsHold} aria-hidden="true" />
