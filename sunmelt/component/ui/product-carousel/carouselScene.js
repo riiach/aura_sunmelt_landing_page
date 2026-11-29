@@ -635,7 +635,15 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
             deferredPinResize = true;
             return;
         }
-        const pixelRatio = Math.min(window.devicePixelRatio || 1, width < 768 ? 1.0 : 1.75);
+        // Use Retina detail without allowing large canvases to overwhelm the GPU.
+        // Budget the full extended landing buffer, not just the visible hero.
+        const compact = width < 1024;
+        const bufferHeight = width < 768
+            ? Math.ceil(Math.min(height + 180, Math.max(height, window.screen.height)))
+            : Math.max(height, Math.ceil(window.innerHeight));
+        const pixelBudget = compact ? 3500000 : 6500000;
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, compact ? 2.5 : 2.5,
+            Math.sqrt(pixelBudget / Math.max(1, width * bufferHeight)));
         if (width === measuredWidth && height === measuredHeight && pixelRatio === measuredPixelRatio) {
             invalidate();
             return;

@@ -72,7 +72,7 @@ const capsule = (w, h) => {
 
 export const createCanAssets = async (renderer, base = `${process.env.NEXT_PUBLIC_BASE_PATH || ""}/textures`) => {
     const loader = new THREE.TextureLoader();
-    const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
     const compact = renderer.capabilities.maxTextureSize < 4096 || window.matchMedia("(max-width: 1023px)").matches;
     const resolution = compact ? "mobile" : "desktop";
     const paths = [...flavors.map(f => base + "/verde/" + resolution + "/" + f.id + ".webp"),
