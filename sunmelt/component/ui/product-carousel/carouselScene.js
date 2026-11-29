@@ -221,8 +221,6 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         if (heldCan) {
             gsap.killTweensOf(heldCan.userData.spin.rotation);
             dismissRotateHint();
-            // Hide the actual DOM control before releasing pointer capture.
-            if (rotateControl) rotateControl.style.visibility = "hidden";
         }
         heldCan = null;
         heldCapture = null;
@@ -241,7 +239,6 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         const available = canHoldRotate();
         if (!available && heldCan) stopHeldRotation();
         const showHint = available && (!dismissedRotateHints.has(hintDocument) || heldCapture === rotateControl || heldKey !== null);
-        if (showHint && !dismissedRotateHints.has(hintDocument)) rotateControl.style.removeProperty("visibility");
         if (showHint !== rotateAvailable) {
             rotateAvailable = showHint;
             rotateControl.dataset.available = String(showHint);
