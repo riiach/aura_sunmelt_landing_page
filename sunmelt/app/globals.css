@@ -28,6 +28,7 @@
 
   html {
     scroll-behavior: smooth;
+    scrollbar-gutter: stable;
     /* Prevent iOS/Safari rubber-band movement at the document boundaries. */
     overscroll-behavior-y: none;
   }
@@ -41,6 +42,11 @@
   button {
     cursor: pointer;
   }
+}
+
+html[data-section-transition] {
+  overflow-y: hidden;
+  scroll-behavior: auto;
 }
 
 /* Scroll containment for full-screen Contact and article dialogs. */

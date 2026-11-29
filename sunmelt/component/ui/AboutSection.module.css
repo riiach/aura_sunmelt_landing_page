@@ -2,7 +2,7 @@
     position: relative;
     isolation: isolate;
     /* Scroll reach uses the layout viewport; content uses the visible viewport. */
-    min-height: max(var(--about-scroll-height, 100dvh), var(--about-view-height, 100dvh));
+    min-height: max(var(--about-scroll-height, 100svh), var(--about-view-height, 100svh));
     padding-top: var(--header-height, 68px);
     overflow: hidden;
     display: grid;
@@ -240,13 +240,13 @@
     background: #fff;
     color: #251b19;
     padding-top: var(--header-height, 68px);
-    min-height: max(var(--about-scroll-height, 100dvh), var(--about-view-height, 100dvh));
+    min-height: max(var(--about-scroll-height, 100svh), var(--about-view-height, 100svh));
 }
 .ingredientsFrost {
     position: absolute;
     z-index: 0;
     inset: 0 0 auto;
-    height: max(var(--about-scroll-height, 100dvh), var(--about-view-height, 100dvh));
+    height: max(var(--about-scroll-height, 100svh), var(--about-view-height, 100svh));
     pointer-events: none;
     overflow: hidden;
     /* Keep both frosted semicircles anchored to the original one-screen
