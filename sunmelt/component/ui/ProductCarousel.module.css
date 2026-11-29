@@ -26,20 +26,14 @@
     height: var(--screen-height);
     background: #fff;
 }
-@media (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) and (not (pointer: coarse)) {
     .ingredientsHold { height: calc(var(--screen-height) * 0.45); }
 }
-/* A sticky panel stays in flow as the mobile browser toolbar changes height. */
-@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
-    .aboutPinTrack > section {
-        position: sticky;
-        top: 0;
-    }
-    .aboutPinTrack::after {
-        content: "";
-        display: block;
-        height: calc(var(--screen-height) * 0.45);
-    }
+/* The end of the page paints as one surface above the sticky 3D scene. */
+.storiesAndFooter {
+    position: relative;
+    z-index: 3;
+    background: #fff;
 }
 .emptySection {
     /* Keep the fourth section in normal flow: it slides over the sticky
@@ -47,7 +41,7 @@
     position: relative;
     z-index: 3;
     width: 100%;
-    min-height: max(var(--about-scroll-height, 100dvh), var(--about-view-height, 100dvh));
+    min-height: max(var(--about-scroll-height, 100svh), var(--about-view-height, 100svh));
     background: #fff;
 }
 .storiesPanel { position: relative; z-index: 3; background: #fff; }

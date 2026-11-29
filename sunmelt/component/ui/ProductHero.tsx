@@ -65,6 +65,8 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         const state = aboutState.current;
         const html = document.documentElement;
         let scheduled = 0, navigationFrame = 0;
+        let sectionStep: ((time: number, deltaMs: number) => void) | null = null;
+        const navigating = () => Boolean(navigationFrame || sectionStep);
         let followSection: HTMLElement | null = null;
         let alignedScrollY: number | null = null;
         let pendingSection: HTMLElement | null = null;
@@ -109,6 +111,8 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             schedule();
         };
         const cancelNavigation = () => {
+            if (sectionStep) gsap.ticker.remove(sectionStep);
+            sectionStep = null;
             if (navigationFrame) cancelAnimationFrame(navigationFrame);
             navigationFrame = 0;
             followSection = null;
@@ -123,23 +127,26 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 alignSection(section);
                 return;
             }
-            const started = performance.now();
-            const step = (now: number) => {
-                const progress = Math.min(1, (now - started) / duration);
-                // Read the live section position to account for responsive layout changes.
+            let elapsed = 0;
+            sectionStep = (_time, deltaMs) => {
+                // After a slow WebGL frame, continue from the last painted pose.
+                elapsed += Math.min(deltaMs, 32);
+                const progress = Math.min(1, elapsed / duration);
                 const target = sectionDestination(section);
                 window.scrollTo({
                     top: from + (target - from) * aboutNavigationEase(progress),
                     behavior: "instant",
                 });
-                schedule();
-                if (progress < 1) navigationFrame = requestAnimationFrame(step);
-                else {
-                    navigationFrame = 0;
+                if (scheduled) cancelAnimationFrame(scheduled);
+                update();
+                if (progress === 1 && sectionStep) {
+                    gsap.ticker.remove(sectionStep);
+                    sectionStep = null;
                     alignSection(section);
                 }
             };
-            navigationFrame = requestAnimationFrame(step);
+            // Publish the section position before the carousel renders on this tick.
+            gsap.ticker.add(sectionStep, false, true);
         };
         const unlock = () => {
             clearTimeout(safetyTimer);
@@ -241,8 +248,8 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             gestureConsumed = true;
             gestureDistance = 0;
             const remaining = sectionDestination(stops[index]) - window.scrollY;
-            if (remaining > frame.clientHeight * 0.15) {
-                scrollToSection(stops[index], Math.min(600, 220 + remaining * 0.4));
+            if (remaining > 1) {
+                scrollToSection(stops[index], Math.min(600, 60 + remaining * 0.65));
             } else alignSection(stops[index]);
         };
         const crossedStop = (from: number, to: number) =>
@@ -252,13 +259,13 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             });
         const handleDelta = (delta: number) => {
             if (!delta) return false;
-            if (!trackingScroll && !navigationFrame && heldStop < 0 && delta > 0) {
+            if (!trackingScroll && !navigating() && heldStop < 0 && delta > 0) {
                 // A menu link or restored scroll position may already be at a pin.
                 heldStop = stops.findIndex(stop => Math.abs(window.scrollY - sectionDestination(stop)) <= 1);
             }
             trackingScroll = true;
             if (heldStop >= 0) {
-                if (navigationFrame) gestureConsumed = true;
+                if (navigating()) gestureConsumed = true;
                 if (gestureConsumed) return true;
                 if (delta < 0 || heldStop === stops.length - 1) {
                     leaveStops();
@@ -293,7 +300,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (now - lastWheelTime > 180) resetGesture();
             lastWheelTime = now;
             const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
-            if (!navigationFrame && !gestureConsumed && window.scrollY >= sectionDestination(storiesSlot) - 1) {
+            if (!navigating() && !gestureConsumed && window.scrollY >= sectionDestination(storiesSlot) - 1) {
                 leaveStops();
                 cancelNavigation();
                 return;
@@ -308,7 +315,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (event.touches.length !== 1 || ignoreGesture(event.target) || slide || locked) return;
             // A fresh swipe at Stories belongs to the document, including swipes
             // beginning on its horizontal rail. Section tops can be fractional.
-            if (!navigationFrame && window.scrollY >= sectionDestination(storiesSlot) - 1) {
+            if (!navigating() && window.scrollY >= sectionDestination(storiesSlot) - 1) {
                 leaveStops();
                 cancelNavigation();
                 return;
@@ -334,7 +341,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (handleDelta(delta)) event.preventDefault();
         };
         const onTouchEnd = (event: TouchEvent) => {
-            const coast = touchPoint && touchAxis === "y" && heldStop < 0 && !navigationFrame &&
+            const coast = touchPoint && touchAxis === "y" && heldStop < 0 && !navigating() &&
                 event.type === "touchend" && event.timeStamp - touchTime < 90 && !motion.matches;
             touchPoint = undefined;
             if (!coast || Math.abs(touchVelocity) < 0.25) return;
@@ -512,7 +519,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         // they must not resize sections or trigger another document scroll.
         const onDocumentScroll = () => {
             if (overlayVisible()) return;
-            if (!navigationFrame && followSection && alignedScrollY !== null &&
+            if (!navigating() && followSection && alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) > 4) {
                 followSection = null;
                 alignedScrollY = null;
@@ -531,7 +538,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 return;
             }
             syncViewport();
-            if (followSection && !navigationFrame && !locked && stillAtArrival) {
+            if (followSection && !navigating() && !locked && stillAtArrival) {
                 alignSection(followSection);
             } else schedule();
         };
@@ -657,12 +664,14 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 <div data-ingredients-stop aria-hidden="true" style={{ height: 0 }} />
                 <IngredientsSection tileRef={ingredientsRef} interactive={aboutInteractive} />
                 <div className={styles.ingredientsHold} aria-hidden="true" />
-                <div data-stories-slot>
-                    <div data-stories-panel className={styles.storiesPanel}>
-                        <StoriesSection className={styles.emptySection} />
+                <div className={styles.storiesAndFooter}>
+                    <div data-stories-slot>
+                        <div data-stories-panel className={styles.storiesPanel}>
+                            <StoriesSection className={styles.emptySection} />
+                        </div>
                     </div>
+                    <Footer />
                 </div>
-                <Footer />
             </main>
             <ProductCarousel
                 onIntroPhase={setIntroPhase}
