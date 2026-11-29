@@ -72,16 +72,18 @@ export const createContactShadows = (size = 128) => {
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext("2d");
     const center = size / 2;
-    const gradient = ctx.createRadialGradient(center, center, 0, center, center, center);
-    gradient.addColorStop(0, "rgba(55,38,35,0.60)");
-    gradient.addColorStop(.3, "rgba(55,38,35,0.39)");
-    gradient.addColorStop(.65, "rgba(55,38,35,0.10)");
-    gradient.addColorStop(1, "rgba(55,38,35,0)");
+    // Leave a soft tail opposite the key light, with a denser area under the can.
+    const gradient = ctx.createRadialGradient(center * .89, center * .93, 0, center, center, center);
+    gradient.addColorStop(0, "rgba(49,47,46,0.50)");
+    gradient.addColorStop(.22, "rgba(49,47,46,0.34)");
+    gradient.addColorStop(.52, "rgba(49,47,46,0.13)");
+    gradient.addColorStop(.80, "rgba(49,47,46,0.025)");
+    gradient.addColorStop(1, "rgba(49,47,46,0)");
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, size, size);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
-    const geometry = new THREE.PlaneGeometry(1.45, .9);
+    const geometry = new THREE.PlaneGeometry(1.52, 1.04).translate(.12, .065, 0);
     const materials = [];
     const create = () => {
         const material = new THREE.MeshBasicMaterial({

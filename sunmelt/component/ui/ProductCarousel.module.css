@@ -24,7 +24,11 @@
     isolation: isolate;
     width: 100%;
     height: var(--screen-height);
-    background: #fff;
+    /* A broad key light and a curved white sweep suggest a floor without a seam. */
+    background:
+        radial-gradient(ellipse 74% 68% at 38% 12%, #ffffff 0%, #ffffff00 100%),
+        radial-gradient(ellipse 58% 25% at 57% 77%, #dfddda38 0%, #dfddda00 100%),
+        linear-gradient(180deg, #f0efed 0%, #f6f5f4 48%, #fbfbfa 82%, #fff 98%);
 }
 @media (prefers-reduced-motion: no-preference) and (not (pointer: coarse)) {
     .ingredientsHold { height: calc(var(--screen-height) * 0.45); }
