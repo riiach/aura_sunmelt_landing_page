@@ -232,12 +232,13 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         invalidate();
     };
     const canBrowse = () => Boolean(ready && introComplete && inView && !disposed && !drag && !snapTween &&
+        !document.documentElement.hasAttribute("data-modal-scroll-lock") &&
         !aboutState?.current?.preparing && aboutProgress() === 0);
-    const canHoldRotate = () => Boolean(rotateControl && touchPreference.matches && canBrowse());
     const syncRotateControl = () => {
+        const browsing = canBrowse();
+        if (!browsing && heldCan) stopHeldRotation();
         if (!rotateControl) return;
-        const available = canHoldRotate();
-        if (!available && heldCan) stopHeldRotation();
+        const available = browsing && touchPreference.matches;
         const showHint = available && (!dismissedRotateHints.has(hintDocument) || heldCapture === rotateControl || heldKey !== null);
         if (showHint !== rotateAvailable) {
             rotateAvailable = showHint;
@@ -245,9 +246,9 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         }
         // Desktop uses hover to rotate, so it can start at the arrow tutorial
         // without waiting for a touch-only long press. Keep the same one-time sequence.
-        if (canBrowse() && !touchPreference.matches && !dismissedRotateHints.has(hintDocument)) dismissRotateHint();
+        if (browsing && !touchPreference.matches && !dismissedRotateHints.has(hintDocument)) dismissRotateHint();
         const phase = swipeHintPhases.get(hintDocument);
-        const showSwipe = canBrowse() && !heldCan && dismissedRotateHints.has(hintDocument);
+        const showSwipe = browsing && !heldCan && dismissedRotateHints.has(hintDocument);
         for (const [button, direction] of [[rightHint, "right"], [leftHint, "left"]]) {
             if (!button) continue;
             const show = showSwipe && phase === direction;
@@ -266,7 +267,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         hero?.style.setProperty("--swipe-y", `${(1 - rotateAnchor.y) * 50}%`);
     };
     const beginHeldRotation = () => {
-        if (!canHoldRotate() || heldCan) return false;
+        if (!canBrowse() || heldCan) return false;
         const center = cans[activeIndex]?.primary;
         if (!center) return false;
         lastMouse = null;
@@ -275,7 +276,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         heldCan = center;
         holdStartedAt = performance.now();
         stage.dataset.rotating = "true";
-        rotateControl.dataset.holding = "true";
+        rotateControl?.setAttribute("data-holding", "true");
         invalidate();
         return true;
     };
@@ -731,23 +732,10 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
     const onRightHint = () => onSwipeHint("right");
     const onLeftHint = () => onSwipeHint("left");
 
-    const hitsCenterCan = (event) => {
-        const center = cans[activeIndex]?.primary;
-        if (!center) return false;
-        const rect = stage.getBoundingClientRect();
-        if (!rect.width || !rect.height) return false;
-        pointer.set((event.clientX - rect.left) / rect.width * 2 - 1,
-            1 - (event.clientY - rect.top) / rect.height * 2);
-        scene.updateMatrixWorld(true);
-        camera.updateMatrixWorld();
-        raycaster.setFromCamera(pointer, camera);
-        return raycaster.intersectObject(center, true).length > 0;
-    };
-
     const onPointerDown = (event) => {
         if (!ready || !introComplete || aboutState?.current?.preparing || drag || aboutProgress() >= .985 || !event.isPrimary || event.button !== 0) return;
         if (heldCan) return;
-        const directHold = event.pointerType !== "mouse" && canHoldRotate() && hitsCenterCan(event);
+        const canStartHold = canBrowse();
         stopHeldRotation();
         cancelSnap();
         stopSpin(event.pointerType === "mouse");
@@ -757,11 +745,11 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
             origin: track.position, lastPosition: track.position,
             lastTime: performance.now(), velocity: 0, moved: false,
             axis: null, scrollY: event.clientY, aboutOnly: aboutProgress() > 0,
-            directHold,
+            canStartHold,
         };
         stage.setPointerCapture(event.pointerId);
         stage.style.cursor = "grabbing";
-        if (directHold) {
+        if (canStartHold) {
             // Brief intent delay lets normal swipes win over a stationary press.
             const candidate = drag;
             pendingHold = window.setTimeout(() => {
@@ -774,7 +762,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
                 } else {
                     drag = candidate;
                 }
-            }, 160);
+            }, 280);
         }
     };
 
@@ -840,7 +828,7 @@ export const mountCarousel = (stage, { onReady, onError, onChange, onIntroPhase,
         drag = null;
         if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
         stage.style.cursor = "grab";
-        if (aboutState?.current?.preparing || aboutProgress() > 0 || previous.axis === "vertical" || (previous.directHold && !previous.axis)) return;
+        if (aboutState?.current?.preparing || aboutProgress() > 0 || previous.axis === "vertical" || (previous.canStartHold && !previous.axis)) return;
         const velocity = performance.now() - previous.lastTime > 100 ? 0 : previous.velocity;
         if (event.pointerType !== "mouse" || canceled) lastMouse = null;
         const target = previous.moved

@@ -326,7 +326,13 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (heldStop < 0) cancelNavigation();
         };
         const onTouchMove = (event: TouchEvent) => {
-            if (!touchPoint || event.touches.length !== 1 || ignoreGesture(event.target)) return;
+            if (event.touches.length !== 1 || ignoreGesture(event.target)) return;
+            if ((event.target as Element | null)?.closest?.('[data-rotating="true"]')) {
+                touchPoint = undefined;
+                if (event.cancelable) event.preventDefault();
+                return;
+            }
+            if (!touchPoint) return;
             const point = event.touches[0];
             const delta = touchPoint.clientY - point.clientY;
             const dx = touchPoint.clientX - point.clientX;
