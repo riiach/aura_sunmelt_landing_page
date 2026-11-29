@@ -56,9 +56,10 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         const about = root.querySelector<HTMLElement>("#about");
         const stories = root.querySelector<HTMLElement>("#section-four");
         const aboutStart = root.querySelector<HTMLElement>("[data-about-start]");
+        const ingredientsStart = root.querySelector<HTMLElement>("[data-ingredients-stop]");
         const storiesPanel = root.querySelector<HTMLElement>("[data-stories-panel]");
         const storiesSlot = root.querySelector<HTMLElement>("[data-stories-slot]");
-        if (!about || !stories || !storiesPanel || !storiesSlot || !aboutStart) return;
+        if (!about || !stories || !storiesPanel || !storiesSlot || !aboutStart || !ingredientsStart) return;
         const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
         const mobile = window.matchMedia("(max-width: 767px)");
         const state = aboutState.current;
@@ -214,15 +215,90 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             publish(motion.matches && raw > 0 ? 1 : mobileAboutScrollProgress(raw, mobile.matches));
         };
         const schedule = () => { if (!scheduled) scheduled = requestAnimationFrame(update); };
-        const onWheel = (event: WheelEvent) => {
-            if (overlayVisible()) return;
-            if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-            if ((event.target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"]')) return;
-            if (slide || locked) { if (event.cancelable) event.preventDefault(); return; }
+        const stops = [aboutStart, ingredientsStart, storiesSlot];
+        let heldStop = -1;
+        let gestureConsumed = false;
+        let gestureDistance = 0;
+        let previousY = window.scrollY;
+        let trackingScroll = false;
+        let lastWheelTime = -Infinity;
+        let touchPoint: Touch | undefined;
+        const resetGesture = () => {
+            gestureConsumed = false;
+            gestureDistance = 0;
+        };
+        const leaveStops = () => {
+            heldStop = -1;
+            trackingScroll = false;
+            resetGesture();
+        };
+        const hold = (index: number) => {
+            heldStop = index;
+            gestureConsumed = true;
+            gestureDistance = 0;
+            alignSection(stops[index]);
+        };
+        const crossedStop = (from: number, to: number) =>
+            stops.slice(0, 2).findIndex(stop => {
+                const y = sectionDestination(stop);
+                return from < y && to >= y;
+            });
+        const handleDelta = (delta: number) => {
+            if (!delta) return false;
+            if (!trackingScroll && !navigationFrame && heldStop < 0 && delta > 0) {
+                // A menu link or restored scroll position may already be at a pin.
+                heldStop = stops.findIndex(stop => Math.abs(window.scrollY - sectionDestination(stop)) <= 1);
+            }
+            trackingScroll = true;
+            if (heldStop >= 0) {
+                if (navigationFrame) gestureConsumed = true;
+                if (gestureConsumed) return true;
+                if (delta < 0 || heldStop === stops.length - 1) {
+                    leaveStops();
+                    return false;
+                }
+                gestureDistance += delta;
+                if (gestureDistance >= 40) {
+                    heldStop++;
+                    gestureConsumed = true;
+                    gestureDistance = 0;
+                    scrollToSection(stops[heldStop]);
+                }
+                return true;
+            }
             cancelNavigation();
+            const index = delta > 0 ? crossedStop(window.scrollY, window.scrollY + delta) : -1;
+            if (index < 0) return false;
+            hold(index);
+            return true;
+        };
+        const ignoreGesture = (target: EventTarget | null) =>
+            overlayVisible() || (target as Element | null)?.closest?.('nav[aria-label="Mobile navigation"], [data-rotate-control]');
+        const onWheel = (event: WheelEvent) => {
+            if (ignoreGesture(event.target) || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+            if (slide || locked) { if (event.cancelable) event.preventDefault(); return; }
+            // WheelEvent has no gesture-end flag. Each momentum event extends the quiet period.
+            const now = performance.now();
+            if (now - lastWheelTime > 180) resetGesture();
+            lastWheelTime = now;
+            const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
+            if (handleDelta(event.deltaY * unit) && event.cancelable) event.preventDefault();
         };
         const onTouchStart = (event: TouchEvent) => {
-            if (event.touches.length === 1 && !overlayVisible() && !slide && !locked) cancelNavigation();
+            touchPoint = undefined;
+            if (event.touches.length !== 1 || ignoreGesture(event.target) || slide || locked) return;
+            touchPoint = event.touches[0];
+            resetGesture();
+            if (heldStop < 0) cancelNavigation();
+        };
+        const onTouchMove = (event: TouchEvent) => {
+            if (!touchPoint || event.touches.length !== 1 || ignoreGesture(event.target)) return;
+            const point = event.touches[0];
+            const delta = touchPoint.clientY - point.clientY;
+            const dx = touchPoint.clientX - point.clientX;
+            touchPoint = point;
+            if (Math.abs(delta) > Math.abs(dx) && handleDelta(delta) && event.cancelable)
+                event.preventDefault();
         };
 
         const scrollToHome = () => {
@@ -343,6 +419,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             const target = event.target as Element | null;
             if (target?.closest?.("dialog")) return;
+            if (target?.closest?.('a[data-home-link], a[data-about-link], a[href="#home"], a[href="#section-four"], a[href="#contact"]')) leaveStops();
             if (target?.closest?.('a[href="#contact"]')) {
                 event.preventDefault();
                 finishSlide?.();
@@ -384,7 +461,18 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         // VisualViewport scroll events include Safari rubber-band offsets;
         // they must not resize sections or trigger another document scroll.
         const onDocumentScroll = () => {
+            const from = previousY;
+            previousY = window.scrollY;
             if (overlayVisible()) return;
+            // A native touch fling may cross the stop after the finger has lifted.
+            if (trackingScroll && !navigationFrame && !slide && !locked) {
+                if (heldStop >= 0) {
+                    alignSection(stops[heldStop]);
+                } else {
+                    const index = crossedStop(from, previousY);
+                    if (index >= 0) hold(index);
+                }
+            }
             if (!navigationFrame && followSection && alignedScrollY !== null &&
                 Math.abs(window.scrollY - alignedScrollY) > 4) {
                 followSection = null;
@@ -408,11 +496,18 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 alignSection(followSection);
             } else schedule();
         };
+        const onPointerDown = (event: PointerEvent) => {
+            if (event.pointerType === "mouse" && event.clientX >= html.clientWidth) {
+                leaveStops();
+                cancelNavigation();
+            }
+        };
         const onScrollKey = (event: KeyboardEvent) => {
             if (overlayVisible()) return;
             if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
                 && !(event.target as Element | null)?.closest?.("button, input, textarea, select, [contenteditable]")) {
                 if (slide || locked) { event.preventDefault(); return; }
+                leaveStops();
                 cancelNavigation();
             }
         };
@@ -427,6 +522,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         window.addEventListener("resize", onViewportChange, { passive: true });
         visual?.addEventListener("resize", onViewportChange, { passive: true });
         visual?.addEventListener("scroll", schedule, { passive: true });
+        window.addEventListener("pointerdown", onPointerDown);
         window.addEventListener("keydown", onScrollKey);
         syncViewport();
         gsap.registerPlugin(ScrollTrigger);
@@ -442,6 +538,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         });
         window.addEventListener("wheel", onWheel, { passive: false });
         window.addEventListener("touchstart", onTouchStart, { passive: true });
+        window.addEventListener("touchmove", onTouchMove, { passive: false });
         root.addEventListener("click", onAboutLink, true);
         motion.addEventListener("change", schedule);
         // The layout's early script clears reload anchors before hydration.
@@ -476,9 +573,11 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             window.removeEventListener("resize", onViewportChange);
             visual?.removeEventListener("resize", onViewportChange);
             visual?.removeEventListener("scroll", schedule);
+            window.removeEventListener("pointerdown", onPointerDown);
             window.removeEventListener("keydown", onScrollKey);
             window.removeEventListener("wheel", onWheel);
             window.removeEventListener("touchstart", onTouchStart);
+            window.removeEventListener("touchmove", onTouchMove);
             root.removeEventListener("click", onAboutLink, true);
             motion.removeEventListener("change", schedule);
         };
