@@ -55,8 +55,8 @@ export const createStudio = (renderer, scene) => {
         light.position.set(...position);
         scene.add(light);
     };
-    addLight([-3, 4, 5], 1.55);
-    addLight([4, 1.5, 3], .65);
+    addLight([3, 4, 5], 1.55);
+    addLight([-4, 1.5, 3], .65);
     addLight([1, 3, -4], 1.35);
     scene.add(new THREE.HemisphereLight(0xffffff, 0xbfc3cc, .28));
 
@@ -71,29 +71,34 @@ export const createContactShadows = (size = 128) => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext("2d");
-    const center = size / 2;
-    // Leave a soft tail opposite the key light, with a denser area under the can.
-    const gradient = ctx.createRadialGradient(center * .89, center * .93, 0, center, center, center);
-    gradient.addColorStop(0, "rgba(49,47,46,0.50)");
-    gradient.addColorStop(.22, "rgba(49,47,46,0.34)");
-    gradient.addColorStop(.52, "rgba(49,47,46,0.13)");
-    gradient.addColorStop(.80, "rgba(49,47,46,0.025)");
-    gradient.addColorStop(1, "rgba(49,47,46,0)");
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, size, size);
+    const paintShadow = (x, y, width, depth, stops) => {
+        ctx.save();
+        ctx.translate(x * size, y * size);
+        ctx.scale(width * size, depth * size);
+        const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        for (const [distance, opacity] of stops) {
+            gradient.addColorStop(distance, `rgba(53,46,44,${opacity})`);
+        }
+        ctx.fillStyle = gradient;
+        ctx.fillRect(-1, -1, 2, 2);
+        ctx.restore();
+    };
+    // Bake the broad cast shadow and its tighter base occlusion into a single texture.
+    paintShadow(.48, .42, .46, .39, [[0, .26], [.35, .21], [.68, .09], [1, 0]]);
+    paintShadow(.71, .55, .235, .30, [[0, .61], [.30, .46], [.65, .14], [1, 0]]);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
-    const geometry = new THREE.PlaneGeometry(1.52, 1.04).translate(.12, .065, 0);
+    const geometry = new THREE.PlaneGeometry(2.32, .92).translate(-.54, .02, 0);
     const materials = [];
     const create = () => {
         const material = new THREE.MeshBasicMaterial({
-            map, transparent: true, opacity: .62, depthWrite: false,
+            map, transparent: true, opacity: .24, depthWrite: false,
             toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1,
         });
         materials.push(material);
         const mesh = new THREE.Mesh(geometry, material);
         mesh.rotation.x = -Math.PI / 2;
-        mesh.position.y = -1.07;
+        mesh.position.y = -.76;
         mesh.renderOrder = -1;
         return mesh;
     };
