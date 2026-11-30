@@ -113,7 +113,6 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         const cancelNavigation = () => {
             if (sectionStep) gsap.ticker.remove(sectionStep);
             sectionStep = null;
-            html.removeAttribute("data-section-transition");
             if (navigationFrame) cancelAnimationFrame(navigationFrame);
             navigationFrame = 0;
             followSection = null;
@@ -129,8 +128,6 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                 alignSection(section);
                 return;
             }
-            // Keep the browser's native momentum out of the scripted transition.
-            html.setAttribute("data-section-transition", "");
             let elapsed = 0;
             sectionStep = (_time, deltaMs) => {
                 // After a slow WebGL frame, continue from the last painted pose.
@@ -147,7 +144,6 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                     sectionStep = null;
                     syncViewport();
                     alignSection(section);
-                    html.removeAttribute("data-section-transition");
                 }
             };
             // Publish the section position before the carousel renders on this tick.
@@ -640,29 +636,39 @@ const ProductHero = ({ header }: ProductHeroProps) => {
 
     return (
         <div id="home" ref={trackRef} className={styles.aboutTrack} data-intro-phase={introPhase}>
-            <main className={styles.sections}>
-                <div ref={frameRef} className={styles.frame}>
-                    {/* Hero background preview: artwork and glass flutes disabled together.
-                    <div className={styles.backdrop} aria-hidden="true">
-                        {imageBackgrounds.map(flavor => (
-                            <div key={flavor}
-                                 className={styles.imageBackground}
-                                 style={{
-                                     opacity: activeBackground === flavor ? 1 : 0,
-                                     backgroundImage: `url("${process.env.NEXT_PUBLIC_BASE_PATH || ""}/backgrounds/${flavor}.webp")`,
-                                 }}
-                            />
-                        ))}
+            <main>
+                <div className={styles.sceneTrack}>
+                    <div className={styles.sections}>
+                        <div ref={frameRef} className={styles.frame}>
+                            {/* Hero background preview: artwork and glass flutes disabled together.
+                            <div className={styles.backdrop} aria-hidden="true">
+                                {imageBackgrounds.map(flavor => (
+                                    <div key={flavor}
+                                         className={styles.imageBackground}
+                                         style={{
+                                             opacity: activeBackground === flavor ? 1 : 0,
+                                             backgroundImage: `url("${process.env.NEXT_PUBLIC_BASE_PATH || ""}/backgrounds/${flavor}.webp")`,
+                                         }}
+                                    />
+                                ))}
+                            </div>
+                            */}
+                        </div>
+                        <div data-about-start aria-hidden="true" />
+                        <div className={styles.aboutPinTrack}>
+                            <AboutSection tileRef={tileRef} interactive={aboutInteractive} />
+                        </div>
+                        <div data-ingredients-stop aria-hidden="true" style={{ height: 0 }} />
+                        <IngredientsSection tileRef={ingredientsRef} interactive={aboutInteractive} />
+                        <div className={styles.ingredientsHold} aria-hidden="true" />
                     </div>
-                    */}
+                    <ProductCarousel
+                        onIntroPhase={setIntroPhase}
+                        onIntroProgress={syncIntroProgress}
+                        aboutState={aboutState}
+                        aboutInteractive={aboutInteractive}
+                    />
                 </div>
-                <div data-about-start aria-hidden="true" />
-                <div className={styles.aboutPinTrack}>
-                    <AboutSection tileRef={tileRef} interactive={aboutInteractive} />
-                </div>
-                <div data-ingredients-stop aria-hidden="true" style={{ height: 0 }} />
-                <IngredientsSection tileRef={ingredientsRef} interactive={aboutInteractive} />
-                <div className={styles.ingredientsHold} aria-hidden="true" />
                 <div className={styles.storiesAndFooter}>
                     <div data-stories-slot>
                         <div data-stories-panel className={styles.storiesPanel}>
@@ -672,12 +678,6 @@ const ProductHero = ({ header }: ProductHeroProps) => {
                     <Footer />
                 </div>
             </main>
-            <ProductCarousel
-                onIntroPhase={setIntroPhase}
-                onIntroProgress={syncIntroProgress}
-                aboutState={aboutState}
-                aboutInteractive={aboutInteractive}
-            />
             <div className={styles.headerReveal} inert={introPhase !== "active"}>
                 {header}
             </div>
