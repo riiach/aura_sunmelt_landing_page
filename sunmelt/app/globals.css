@@ -44,11 +44,6 @@
   }
 }
 
-html[data-section-transition] {
-  overflow-y: hidden;
-  scroll-behavior: auto;
-}
-
 /* Scroll containment for full-screen Contact and article dialogs. */
 html[data-modal-scroll-lock], html[data-modal-scroll-lock] body {
   overflow: hidden !important;

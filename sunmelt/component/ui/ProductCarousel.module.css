@@ -8,12 +8,18 @@
     --screen-height: calc(var(--header-height) + var(--stage-height));
     position: relative;
     isolation: isolate;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
     flex-shrink: 0;
     overflow-anchor: none;
     width: 100%;
     background: #fff;
+}
+/* End both sticky layers at the start of Stories, including the extended WebGL canvas. */
+.sceneTrack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    position: relative;
+    isolation: isolate;
+    overflow: clip;
 }
 .sections {
     grid-area: 1 / 1;
@@ -163,7 +169,7 @@
     outline-offset: -4px;
 }
 /* Vertical movement in the pinned sequence is clamped before paint. */
-.aboutTrack[data-gesture-pins] :is(.frame, .hero, .stage, .aboutPinTrack, #about, #ingredients, .ingredientsHold) {
+.aboutTrack[data-gesture-pins] :is(.frame, .hero, .stage, .aboutPinTrack, :global(#about), :global(#ingredients), .ingredientsHold) {
     touch-action: pinch-zoom;
 }
 .hero[data-carousel-phase]:not([data-carousel-phase="active"]) .stage { cursor: default; }
