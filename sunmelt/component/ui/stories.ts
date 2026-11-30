@@ -39,10 +39,12 @@ export const stories: Story[] = [
     },
     {
         slug: "from-nature-to-your-glass", category: "VERDE Journal",
-        title: "From nature to your glass", photo: "photo-1546069901-ba9599a7e63c", fallback: "grape", position: "50% 50%",
+        title: "From nature to your glass", photo: "/stories/from-nature-to-your-glass.webp", fallback: "grape", position: "50% 50%",
         intro: "Our flavor inspiration starts with fruit and botanicals, from mango and yuzu to calendula.",
         sections: [{ heading: "Inspired by nature", text: "Each flavor brings its own character to sparkling soda. Explore the ingredients and discover the combinations behind VERDE." }],
     },
 ];
 export const storyImage = (story: Story, width = 1400) =>
-    `https://images.unsplash.com/${story.photo}?auto=format&fit=crop&w=${width}&q=80`;
+    story.photo.startsWith("/")
+        ? `${process.env.NEXT_PUBLIC_BASE_PATH || ""}${story.photo}`
+        : `https://images.unsplash.com/${story.photo}?auto=format&fit=crop&w=${width}&q=80`;
