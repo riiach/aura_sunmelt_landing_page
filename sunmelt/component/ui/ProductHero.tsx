@@ -637,6 +637,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
     return (
         <div id="home" ref={trackRef} className={styles.aboutTrack} data-intro-phase={introPhase}>
             <main>
+                <h1 className="sr-only">VERDE Sparkling Botanical Soda</h1>
                 <div className={styles.sceneTrack}>
                     <div className={styles.sections}>
                         <div ref={frameRef} className={styles.frame}>
