@@ -106,26 +106,26 @@
     aspect-ratio: 3 / 4;
     border-radius: 5px;
     overflow: hidden;
-    background-color: #c4ac8c;
-    background-size: cover;
-    background-repeat: no-repeat;
+    background-color: #514238;
     color: #fff;
     text-decoration: none;
     cursor: pointer;
     -webkit-touch-callout: none;
 }
-.story:focus-visible { outline: 2px solid #251b19; outline-offset: -3px; }
+.storyImage { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.story:focus-visible { outline: 2px solid #251b19; outline-offset: 2px; }
 .story::before {
     content: "";
     position: absolute;
     inset: 0;
+    z-index: 1;
     background: linear-gradient(180deg, rgba(0,0,0,.44), transparent 30%, transparent 50%, rgba(0,0,0,.56));
     pointer-events: none;
 }
 .storyCopy {
     position: absolute;
     inset: 0;
-    z-index: 1;
+    z-index: 2;
     padding: clamp(14px, 1.35vw, 22px);
     display: flex;
     flex-direction: column;

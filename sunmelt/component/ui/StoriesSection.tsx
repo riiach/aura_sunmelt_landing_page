@@ -17,7 +17,12 @@ const StoriesSection = ({ className }: { className?: string }) => {
     useEffect(() => {
         const slug = new URLSearchParams(window.location.search).get("story");
         const story = stories.find(item => item.slug === slug);
-        if (story) { setSelectedStory(story); setArticleOpen(true); }
+        if (!story) return;
+        const frame = requestAnimationFrame(() => {
+            setSelectedStory(story);
+            setArticleOpen(true);
+        });
+        return () => cancelAnimationFrame(frame);
     }, []);
     const closeArticle = () => {
         setArticleOpen(false);
@@ -255,17 +260,28 @@ const StoriesSection = ({ className }: { className?: string }) => {
                         draggable={false}
                         href={`?story=${story.slug}`}
                         aria-haspopup="dialog"
+                        aria-controls="article-reader"
                         onClick={event => {
                             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                             event.preventDefault();
                             cancelSnapRef.current();
                             setSelectedStory(story);
                             setArticleOpen(true);
-                        }}
-                        style={{
-                            backgroundImage: `url("${storyImage(story, 900)}"), url("${base}/backgrounds/${story.fallback}.webp")`,
-                            backgroundPosition: story.position,
                         }}>
+                        {/* Static export uses Unsplash's responsive image URLs directly. */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img className={styles.storyImage} alt="" draggable={false} loading="lazy" decoding="async"
+                            src={storyImage(story, 900)}
+                            srcSet={[360, 600, 900, 1200].map(width => `${storyImage(story, width)} ${width}w`).join(", ")}
+                            sizes="(max-width: 767px) min(76vw, 360px), (max-width: 1023px) 36vw, 28vw"
+                            style={{ objectPosition: story.position }}
+                            onError={event => {
+                                const image = event.currentTarget;
+                                const fallback = `${base}/backgrounds/${story.fallback}.webp`;
+                                if (image.getAttribute("src") === fallback) return;
+                                image.removeAttribute("srcset");
+                                image.src = fallback;
+                            }} />
                         <span className={styles.storyCopy}>
                             <span className={styles.category}>{story.category}</span>
                             <span className={styles.storyTitle}>{story.title}</span>
