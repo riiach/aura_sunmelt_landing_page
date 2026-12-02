@@ -67,7 +67,8 @@
     -webkit-tap-highlight-color: transparent;
 }
 .rail::-webkit-scrollbar { display: none; }
-.rail[data-gsap-scrolling="true"] { scroll-snap-type: none; }
+.rail[data-gsap-scrolling="true"],
+.rail[data-page-scrolling="true"] { scroll-snap-type: none; }
 .rail .story { scroll-snap-align: start; }
 
 /* Thin track and rounded black thumb follow the actual horizontal scroll. */

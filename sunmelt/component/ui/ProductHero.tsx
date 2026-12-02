@@ -58,7 +58,8 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         const ingredientsStart = root.querySelector<HTMLElement>("[data-ingredients-stop]");
         const storiesPanel = root.querySelector<HTMLElement>("[data-stories-panel]");
         const storiesSlot = root.querySelector<HTMLElement>("[data-stories-slot]");
-        if (!about || !stories || !storiesPanel || !storiesSlot || !aboutStart || !ingredientsStart) return;
+        const storiesRail = stories?.querySelector<HTMLElement>("#stories-rail");
+        if (!storiesRail || !about || !stories || !storiesPanel || !storiesSlot || !aboutStart || !ingredientsStart) return;
         const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
         const mobile = window.matchMedia("(max-width: 767px)");
         const touchViewport = window.matchMedia("(any-pointer: coarse)");
@@ -223,6 +224,9 @@ const ProductHero = ({ header }: ProductHeroProps) => {
         };
         const schedule = () => { if (!scheduled) scheduled = requestAnimationFrame(update); };
         const stops = [aboutStart, ingredientsStart, storiesSlot];
+        const atStoriesPin = () => Math.abs(window.scrollY - sectionDestination(storiesSlot)) <= 1;
+        const railEnd = () => Math.max(0, storiesRail.scrollWidth - storiesRail.clientWidth);
+        const storiesRemaining = () => railEnd() - storiesRail.scrollLeft;
         let heldStop = -1;
         let gestureConsumed = false;
         let gestureDistance = 0;
@@ -238,6 +242,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             gestureDistance = 0;
         };
         const leaveStops = () => {
+            storiesRail.removeAttribute("data-page-scrolling");
             stopGlide();
             heldStop = -1;
             trackingScroll = false;
@@ -260,6 +265,21 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             });
         const handleDelta = (delta: number) => {
             if (!delta) return false;
+            if (!navigating() && atStoriesPin() && delta > 0) {
+                if (gestureConsumed) return true;
+                if (storiesRemaining() > 1) {
+                    heldStop = stops.length - 1;
+                    storiesRail.dataset.pageScrolling = "true";
+                    const end = railEnd();
+                    const next = Math.min(end, storiesRail.scrollLeft + delta);
+                    storiesRail.scrollLeft = end - next <= 1 ? end : next;
+                    // Discard momentum at the end. The next gesture resumes page scrolling.
+                    if (storiesRemaining() <= 1) gestureConsumed = true;
+                    return true;
+                }
+                leaveStops();
+                return false;
+            }
             if (!trackingScroll && !navigating() && heldStop < 0 && delta > 0) {
                 // A menu link or restored scroll position may already be at a pin.
                 heldStop = stops.findIndex(stop => Math.abs(window.scrollY - sectionDestination(stop)) <= 1);
@@ -301,11 +321,6 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (now - lastWheelTime > 180) resetGesture();
             lastWheelTime = now;
             const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
-            if (!navigating() && !gestureConsumed && window.scrollY >= sectionDestination(storiesSlot) - 1) {
-                leaveStops();
-                cancelNavigation();
-                return;
-            }
             if (event.cancelable && handleDelta(event.deltaY * unit)) event.preventDefault();
         };
         const onTouchStart = (event: TouchEvent) => {
@@ -314,9 +329,9 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             touchAxis = null;
             touchVelocity = 0;
             if (event.touches.length !== 1 || ignoreGesture(event.target) || slide || locked) return;
-            // A fresh swipe at Stories belongs to the document, including swipes
-            // beginning on its horizontal rail. Section tops can be fractional.
-            if (!navigating() && window.scrollY >= sectionDestination(storiesSlot) - 1) {
+            // At the rail end, leave the next swipe to native page scrolling.
+            if (!navigating() && window.scrollY >= sectionDestination(storiesSlot) - 1 &&
+                (!atStoriesPin() || storiesRemaining() <= 1)) {
                 leaveStops();
                 cancelNavigation();
                 return;
@@ -560,6 +575,13 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
                 && !(event.target as Element | null)?.closest?.("button, input, textarea, select, [contenteditable]")) {
                 if (slide || locked) { event.preventDefault(); return; }
+                const forwardStep = event.key === "ArrowDown" ? 40
+                    : event.key === "PageDown" || (event.key === " " && !event.shiftKey) ? frame.clientHeight * .8 : 0;
+                if (forwardStep && atStoriesPin() && storiesRemaining() > 1 && !event.defaultPrevented) {
+                    resetGesture();
+                    if (handleDelta(forwardStep)) event.preventDefault();
+                    return;
+                }
                 leaveStops();
                 cancelNavigation();
             }
@@ -622,6 +644,7 @@ const ProductHero = ({ header }: ProductHeroProps) => {
             window.removeEventListener("wheel", onWheel);
             window.removeEventListener("touchstart", onTouchStart);
             stopGlide();
+            storiesRail.removeAttribute("data-page-scrolling");
             delete root.dataset.gesturePins;
             window.removeEventListener("touchend", onTouchEnd);
             window.removeEventListener("touchcancel", onTouchEnd);

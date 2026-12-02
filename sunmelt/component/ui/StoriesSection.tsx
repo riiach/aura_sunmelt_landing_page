@@ -108,7 +108,7 @@ const StoriesSection = ({ className }: { className?: string }) => {
         };
         const settle = () => {
             clearTimer();
-            if (touching || tween || document.querySelector("dialog[open]")) return;
+            if (rail.hasAttribute("data-page-scrolling") || touching || tween || document.querySelector("dialog[open]")) return;
             const target = nearest(snapPoints(), rail.scrollLeft);
             if (Math.abs(target - rail.scrollLeft) > 1) snapTo(target);
         };
@@ -120,9 +120,14 @@ const StoriesSection = ({ className }: { className?: string }) => {
             update();
             if (!tween) queueSnap();
         };
+        const onWheel = (event: WheelEvent) => {
+            cancelSnap();
+            if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) rail.removeAttribute("data-page-scrolling");
+        };
         const onPointerDown = (event: PointerEvent) => {
             if (!event.isPrimary || event.button !== 0) return;
             const start = rail.scrollLeft;
+            rail.removeAttribute("data-page-scrolling");
             cancelSnap();
             suppressClick = false;
             // Touch and pen retain native horizontal momentum and CSS snap.
@@ -187,6 +192,7 @@ const StoriesSection = ({ className }: { className?: string }) => {
             const target = direction === 1
                 ? points.find(point => point > position + 2) ?? points[points.length - 1]
                 : [...points].reverse().find(point => point < position - 2) ?? points[0];
+            rail.removeAttribute("data-page-scrolling");
             snapTo(target);
         };
         cancelSnapRef.current = cancelSnap;
@@ -195,7 +201,7 @@ const StoriesSection = ({ className }: { className?: string }) => {
         if (rail.firstElementChild) observer.observe(rail.firstElementChild);
         rail.addEventListener("scroll", onScroll, { passive: true });
         rail.addEventListener("scrollend", onScrollEnd);
-        rail.addEventListener("wheel", cancelSnap, { passive: true });
+        rail.addEventListener("wheel", onWheel, { passive: true });
         rail.addEventListener("pointerdown", onPointerDown, { passive: true });
         window.addEventListener("pointermove", onPointerMove, { passive: false });
         window.addEventListener("pointerup", finishPointer);
@@ -214,7 +220,7 @@ const StoriesSection = ({ className }: { className?: string }) => {
             observer.disconnect();
             rail.removeEventListener("scroll", onScroll);
             rail.removeEventListener("scrollend", onScrollEnd);
-            rail.removeEventListener("wheel", cancelSnap);
+            rail.removeEventListener("wheel", onWheel);
             rail.removeEventListener("pointerdown", onPointerDown);
             window.removeEventListener("pointermove", onPointerMove);
             window.removeEventListener("pointerup", finishPointer);
